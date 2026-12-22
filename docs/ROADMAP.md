@@ -13,7 +13,7 @@ Each stage ends with something you can run and review. Later stages are less cer
 - [x] Project with Vite, TypeScript, Biome, Vitest and Playwright
 - [x] Minimal scene: a lit cylinder with a rotating camera
 - [x] First tests for the cylinder shape
-- [ ] Automatic tests, build and publishing to GitHub Pages on each push to `main`
+- [x] Automatic tests, build and publishing to GitHub Pages on each push to `main`
 
 Done when the scene opens from the public link and all tests pass. **Stop for review.**
 
@@ -25,7 +25,7 @@ Question to answer: **does pulling a rope section open into a diamond feel good?
 
 Each increment is runnable and committed separately.
 
-1. **Two ropes on the cylinder.** Vertical ropes joined by knots, drawn from tie data. No movement yet.
+1. ✅ **Two ropes on the cylinder.** Vertical ropes joined by knots, drawn from tie data. No movement yet.
 2. **Network solver.** Settles the ropes. Tested without a browser.
 3. **Direct pull.** Drag a section sideways with simple visuals. This is the earliest possible feel test, so tuning starts here.
 4. **Hooked rope.** A third rope hooks around a section and does the pulling. The loose part follows softly.

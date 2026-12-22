@@ -1,5 +1,8 @@
+import { buildNetwork } from '../model/network.ts';
+import { startingTie } from '../model/startingTie.ts';
 import { createView } from '../render/view.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
+import { layRopes } from '../solver/layRopes.ts';
 
 const container = document.querySelector<HTMLElement>('#view');
 const status = document.querySelector<HTMLElement>('#status');
@@ -9,7 +12,15 @@ if (!container || !status) throw new Error('index.html is missing #view or #stat
 const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'webgl';
 
 try {
-  const view = await createView(container, createCylinder(15, 80), { forceWebGL });
+  const cylinder = createCylinder(startingTie.shape.radius, startingTie.shape.height);
+  const network = buildNetwork(startingTie);
+  const content = { cylinder, network, ropes: layRopes(network, cylinder) };
+  const view = await createView(container, content, {
+    forceWebGL,
+    onStopped: () => {
+      status.textContent = 'The graphics system stopped. Reload the page to continue.';
+    },
+  });
   status.textContent = `Drag to rotate, scroll to zoom · ${view.backend}`;
 } catch (error) {
   console.error(error);

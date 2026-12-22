@@ -18,7 +18,7 @@ async function colourAt(page: Page, x: number, y: number): Promise<number[]> {
   );
 }
 
-test('draws the cylinder and rotates it', async ({ page }, testInfo) => {
+test('draws the roped cylinder and rotates it', async ({ page }, testInfo) => {
   const { query, backend } = testInfo.project.metadata as { query: string; backend: string };
   const errors: string[] = [];
   const started = Date.now();
@@ -45,6 +45,14 @@ test('draws the cylinder and rotates it', async ({ page }, testInfo) => {
   console.log(`${backend}: first frame visible after ${Date.now() - started} ms`);
   const [red = 0, , blue = 0] = await colourAt(page, 60, 60);
   expect(Math.abs(red - blue)).toBeLessThan(30);
+
+  // The ropes are the only blue thing in the scene, just left of the centre.
+  const blueness = [];
+  for (let x = 464; x <= 484; x += 5) {
+    const [red = 0, , blue = 0] = await colourAt(page, x, 350);
+    blueness.push(blue - red);
+  }
+  expect(Math.max(...blueness)).toBeGreaterThan(30);
 
   const before = await page.locator('canvas').screenshot();
   await page.mouse.move(500, 350);

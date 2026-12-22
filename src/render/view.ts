@@ -1,25 +1,41 @@
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as THREE from 'three/webgpu';
+import type { Network } from '../model/network.ts';
 import type { Cylinder } from '../shapes/cylinder.ts';
+import type { RopeLine } from '../solver/layRopes.ts';
+import { createRopes } from './rope.ts';
 
 export interface View {
   /** The graphics system in use, for display and tests. */
   readonly backend: 'WebGPU' | 'WebGL 2';
 }
 
+export interface ViewContent {
+  readonly cylinder: Cylinder;
+  readonly network: Network;
+  readonly ropes: readonly RopeLine[];
+}
+
 export interface ViewOptions {
   readonly forceWebGL: boolean;
+  /** Called when the graphics system stops, for example after a driver restart. */
+  readonly onStopped: () => void;
 }
 
 /** Creates the 3D view inside `container` and keeps drawing it. */
 export async function createView(
   container: HTMLElement,
-  cylinder: Cylinder,
+  { cylinder, network, ropes }: ViewContent,
   options: ViewOptions,
 ): Promise<View> {
   const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: options.forceWebGL });
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.onDeviceLost = (info) => {
+    console.error('Graphics stopped:', info.message);
+    renderer.setAnimationLoop(null);
+    options.onStopped();
+  };
   await renderer.init();
   container.append(renderer.domElement);
 
@@ -28,9 +44,10 @@ export async function createView(
   addLights(scene);
   addFloor(scene, -cylinder.height / 2 - 12);
   addCylinder(scene, cylinder);
+  scene.add(createRopes(network, ropes, cylinder));
 
   const camera = new THREE.PerspectiveCamera(35, 1, 1, 1000);
-  camera.position.set(60, 45, 150);
+  camera.position.set(35, 25, 155);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.enablePan = false;

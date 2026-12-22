@@ -206,6 +206,8 @@ A tie is saved as JSON. This example shows the first prototype, shortened to one
 Rules:
 
 - A section is named by its rope and the two nodes around it. Adding a node splits the section, and later steps use the new nodes.
+- A knot lists its ropes from left to right, seen from outside with the ropes running down. They leave the knot side by side in that order.
+- A knot goes after all nodes already on its ropes, as when tying from top to bottom.
 - `slack` on a knot is the extra rope, in centimetres, left in each section between it and the previous knot.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
