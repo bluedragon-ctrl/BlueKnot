@@ -8,30 +8,43 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 Version 0.5.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. The controls are described in `ARCHITECTURE.md`, section 8.
 
-**Waiting for the user's feel test of 0.5.0.** Ask how it felt before starting the next item, and note the answers here.
+The user tried it and found that knots and wraps around other ropes can practically be tied by hand, but the rope then needs tightening. Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand.
 
-## Next: tune the feel (0.5.x)
+## Next: tighten the loose rope (0.6.0)
 
-Order and content depend on the feel test. Likely points:
+A **Tighten** button that makes the red rope as short as possible. First of three steps towards tight hand-tied knots.
 
-- [ ] Let rope slide through the held point. Now it stays at the same place along the rope, so pulling up or down goes taut early.
-- [ ] Round the sharp corner at the held point.
-- [ ] Try softer following near the limit. Adjust the starting slack.
-- [ ] Wraps laid partly over each other should slide side by side instead of riding on top.
-- [ ] Decide between Space, the right button and automatic turning at the edge for rotating while holding a rope.
-- [ ] Click a crossing to swap over and under afterwards.
-- [ ] Light the side facing the camera. The back of the object is dark while wrapping.
+- [ ] Press and hold: the rope shortens gradually and stops on release. A short click takes out a little slack.
+- [ ] The fixed start and the yellow end stay where they are. The spare length goes back to the loose end, and the display shows it.
+- [ ] Over and under never change. A hook or a turn around another rope stays and becomes snug. A loop that only lies on top holds nothing and slides away.
+- [ ] Ropes stop each other sideways, for the red rope against blue ropes, knots and its own turns. Partly overlapping wraps then lie side by side instead of riding on top.
+- [ ] The blue ropes stay still in this step.
+- [ ] Saved as its own step, with how much was tightened, never the resulting points. Add it to the tie format in `ARCHITECTURE.md`.
+- [ ] Dragging the end again after tightening continues from the tightened rope.
+- [ ] Tests at all three thicknesses: a wrap gets shorter, a hook stays hooked, a loop on top slides off, ropes do not cut into each other, repeated runs give the same result, nothing jumps on release.
+
+To solve on the way: wrapped rope is laid geometrically today (`route.ts`), with full grip. Tightening needs it to slide, so it has to become part of the solver. Consecutive crossings with the same rope tell what may slide off: both over or both under can disappear together, one over and one under cannot.
+
+Done when the user has tried it on a wrap, a hook and a hand-tied knot. **Stop for review.** A small knot will probably look neat but not fully tight, because ropes lie in layers on the surface. See the third step below.
 
 ## After that
 
-Order may change after the feel test.
+Order may change after each review.
 
-1. **Hooked rope** (0.6.0). Passing under a section and back over it exists; now the wrapped rope hooks around a section and does the pulling. Its loose part follows softly, which needs the solver's live mode with gravity. Rope off the surface moves parallel to the screen. Add a depth key only if turning the view is not enough.
-2. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
-3. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
-4. **Save and load.** In the browser, plus export and import as a file.
-5. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
-6. **Feel review.** Decide: continue, tune more, or change the approach.
+1. **Blue ropes give way.** Tightening or dragging a hooked red rope pulls the blue section open. Replaces the planned hooked rope. Rope off the surface, with gravity, only if still needed. Add a depth key only if turning the view is not enough.
+2. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
+3. **Tune the feel.**
+   - Let rope slide through the held point. Now it stays at the same place along the rope, so pulling up or down goes taut early.
+   - Round the sharp corner at the held point.
+   - Try softer following near the limit. Adjust the starting slack.
+   - Decide between Space, the right button and automatic turning at the edge.
+   - Click a crossing to swap over and under afterwards.
+   - Light the side facing the camera. The back of the object is dark while wrapping.
+4. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
+5. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
+6. **Save and load.** In the browser, plus export and import as a file.
+7. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
+8. **Feel review.** Decide: continue, tune more, or change the approach.
 
 ## Later
 
