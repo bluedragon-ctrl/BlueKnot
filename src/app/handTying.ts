@@ -1,0 +1,108 @@
+/** Ropes tied as if by hand, for tests. */
+import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
+import { createCylinder } from '../shapes/cylinder.ts';
+import type { RopeLine } from '../solver/layRopes.ts';
+import { looseRope } from '../solver/looseRopes.ts';
+import { distanceBetween, routeLength } from '../solver/route.ts';
+import { createTying, type Grip, type TightenState, type Tying } from './tying.ts';
+
+export const cylinder = createCylinder(15, 80);
+const end: Grip = { kind: 'end', rope: 'P' };
+export const at = (u: number, v: number): SurfacePosition => ({
+  part: 'body',
+  u: u - Math.floor(u),
+  v,
+});
+
+/** Turns, height, and whether the rope goes under what it meets on the way there. */
+type Place = readonly [u: number, v: number, under?: boolean];
+
+export const START: Place = [0.1, 0.84];
+export const WRAP: Place[] = [START, [-0.9, 0.7], [-1.9, 0.66], [-2.4, 0.4]];
+export const HOOK: Place[] = [
+  START,
+  [0.1, 0.65],
+  [-0.12, 0.65],
+  [-0.12, 0.57, true],
+  [0.15, 0.57, true],
+  [0.2, 0.5],
+];
+export const ON_TOP: Place[] = HOOK.map(([u, v]) => [u, v]);
+/** Around both blue ropes, and over its own start. */
+export const HITCH: Place[] = [
+  ...HOOK.slice(0, 4),
+  [0.06, 0.57, true],
+  [0.06, 0.75],
+  [-0.04, 0.75],
+  [-0.2, 0.6],
+];
+/** An overhand knot beside the blue ropes, and one with them inside, next to their knot. */
+export const OVERHAND: Place[] = [
+  START,
+  [0.2, 0.45],
+  [0.4, 0.45],
+  [0.4, 0.65],
+  [0.07, 0.65],
+  [0.07, 0.52],
+  [0.28, 0.52, true],
+  [0.33, 0.52],
+  [0.5, 0.4],
+];
+export const AROUND_BLUE: Place[] = [
+  START,
+  [0.09, 0.45],
+  [-0.12, 0.45],
+  [-0.12, 0.65],
+  [0.13, 0.65],
+  [0.13, 0.55],
+  [-0.05, 0.55, true],
+  [-0.16, 0.55],
+  [-0.18, 0.4],
+];
+
+export function wrap(tying: Tying, places: readonly Place[]) {
+  const held = tying.startDrag(end, 1, false);
+  let from = places[0] as Place;
+  for (const to of places.slice(1)) {
+    const steps = Math.ceil(
+      distanceBetween(cylinder, at(from[0], from[1]), at(to[0], to[1])) / 0.4,
+    );
+    const count = steps + Math.ceil(Math.abs(to[0] - from[0]) * 200);
+    for (let i = 1; i <= count; i++) {
+      const u = from[0] + ((to[0] - from[0]) * i) / count;
+      held.moveTo(at(u, from[1] + ((to[1] - from[1]) * i) / count), to[2] ?? false);
+    }
+    from = to;
+  }
+  held.finish();
+}
+
+/** Holds the button until nothing more comes out, or for a number of pictures. */
+export function tighten(tying: Tying, pictures = 5000, each = 0.4): TightenState {
+  const tightening = tying.startTightening('P');
+  let state = tightening.advance(each);
+  for (let i = 1; i < pictures && !state.tight; i++) state = tightening.advance(each);
+  tightening.finish();
+  return state;
+}
+
+export const loose = (tying: Tying) => looseRope(tying.scene.network, 'P');
+export const ropeUsed = (tying: Tying) => routeLength(cylinder, loose(tying).route);
+export const crossings = (tying: Tying) =>
+  loose(tying).crossings.map((c) => `${c.rope} ${c.under ? 'under' : 'over'}`);
+export const line = (tying: Tying, rope: string) =>
+  tying.scene.lines.find((l) => l.rope === rope) as RopeLine;
+export const toPoints = ({ points }: RopeLine): Vec3[] =>
+  Array.from({ length: points.length / 3 }, (_, i) => ({
+    x: points[i * 3] as number,
+    y: points[i * 3 + 1] as number,
+    z: points[i * 3 + 2] as number,
+  }));
+export const highest = (tying: Tying) =>
+  Math.max(...tying.scene.lines.flatMap(toPoints).map((p) => cylinder.distance(p)));
+
+export function tyingWith(thickness: number, places: readonly Place[]): Tying {
+  const tying = createTying(cylinder, thickness, () => {});
+  wrap(tying, places);
+  return tying;
+}

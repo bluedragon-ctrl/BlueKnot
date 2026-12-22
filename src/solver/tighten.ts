@@ -1,0 +1,746 @@
+import type { Vec3 } from '../model/geometry.ts';
+import type { Network } from '../model/network.ts';
+import { type Crossing, type RopeSpec, ropeWidth } from '../model/tie.ts';
+import type { ShapePart } from '../shapes/shape.ts';
+import { cross, length, subtract } from '../shapes/vector.ts';
+import { pathLength, type RopeLine } from './layRopes.ts';
+import { between, distanceBetween, type Route } from './route.ts';
+import { isUnder, knotSize, possibleCrossings, sameStretch } from './stackRopes.ts';
+
+/** Distance between rope points before tightening, in centimetres. They move closer later. */
+const SPACING = 0.75;
+/** Furthest a point moves in one round to straighten the rope, in centimetres. */
+const MAX_MOVE = 0.15;
+/** Furthest ropes push each other in one round, so that overlapping ropes part gently. */
+const MAX_PUSH = 0.12;
+/** Above 1 points overshoot a little, which straightens long stretches in far fewer rounds. */
+const OVERSHOOT = 1.7;
+/** Pairs this much further apart than touching are looked at, so the list lasts some rounds. */
+const MARGIN = 2.5;
+/** The list of close pairs is renewed after points have moved this far. */
+const LIST_LASTS = 0.4;
+/** A crossing can shift this far in one round, in points along both ropes together. */
+const SHIFT = 8;
+/**
+ * On a curved surface, pieces that share a point do not meet exactly when looking down on it.
+ * Crossings this far past the end of a piece count too, so that none is missed there.
+ */
+const EDGE = 0.03;
+/** Crossings this close, in points along both ropes together, may be the same one. */
+const SAME = 6;
+/**
+ * Crossings of a hand-tied knot stay this many rope widths apart. Ropes lie in layers, so each
+ * crossing needs some room of its own.
+ */
+const KNOT_ROOM = 1.6;
+/** The rope is tight when this many rounds shorten it by less than `TIGHT_GAIN`. */
+const TIGHT_ROUNDS = 80;
+const TIGHT_GAIN = 0.02;
+
+export interface Tightened {
+  readonly route: Route;
+  readonly crossings: readonly Crossing[];
+  /** Rope taken out so far, in centimetres. */
+  readonly amount: number;
+  /** Nothing more can be taken out. */
+  readonly tight: boolean;
+}
+
+export interface Tightener {
+  /** Takes out rope until `amount` is reached in total, but works no more than `maxRounds`. */
+  tightenTo(amount: number, maxRounds?: number): Tightened;
+}
+
+export interface TightenInput {
+  readonly network: Network;
+  readonly part: ShapePart;
+  readonly rope: string;
+  readonly route: Route;
+  readonly crossings: readonly Crossing[];
+  /** Ropes that were there before. They stay still. */
+  readonly others: readonly RopeLine[];
+}
+
+/** What the rope can touch: a rope that stays still, or its own earlier part. */
+interface Strand {
+  readonly rope: string;
+  readonly points: Float64Array;
+  readonly count: number;
+  readonly own: boolean;
+  /** Distance between the centre lines of the two ropes lying side by side. */
+  readonly reach: number;
+  /** For each point of the tightened rope, the numbers of nearby pieces, in order. */
+  near: number[][];
+}
+
+/** The tightened rope meets a strand between points `at` and `at + 1`, and so on. */
+interface Meet {
+  readonly strand: Strand;
+  readonly at: number;
+  readonly with: number;
+  /** Side of the strand the rope is on afterwards. */
+  readonly side: 1 | -1;
+  readonly under: boolean;
+}
+
+/** Two crossings with the same strand, with the rope turning back in between. */
+interface Turn {
+  readonly first: Meet;
+  readonly second: Meet;
+}
+
+interface Place {
+  readonly piece: number;
+  readonly t: number;
+  /** Distance to the strand, positive on its `side`. */
+  readonly away: number;
+  /** Unit direction along the surface, across the strand. */
+  readonly across: Vec3;
+}
+
+/**
+ * Pulls slack out of a rope lying on the surface, while both ends stay where they are.
+ *
+ * The rope shortens in small rounds and slides without grip. What it may do follows from its
+ * crossings alone. Turning back across a rope with both crossings over, or both under, holds
+ * nothing and slides off. With one over and one under the rope is hooked, and stays. Where there
+ * is no crossing, ropes stop each other sideways.
+ *
+ * The result after taking out a given amount does not depend on how the work was divided.
+ */
+export function createTightener(input: TightenInput): Tightener {
+  const { network, part } = input;
+  const spec = network.ropes.get(input.rope) as RopeSpec;
+  const { points, along } = resample(input.route, part, spec.thickness / 2);
+  const count = points.length / 3;
+  const last = count - 1;
+  const lift = spec.thickness / 2;
+  const width = ropeWidth(spec);
+  const stretch = sameStretch(spec.thickness);
+
+  const strands: Strand[] = [
+    ...input.others.map((line) => ({
+      rope: line.rope,
+      points: line.points,
+      count: line.points.length / 3,
+      own: false,
+      reach: (width + ropeWidth(network.ropes.get(line.rope) as RopeSpec)) / 2,
+      near: [],
+    })),
+    { rope: input.rope, points, count, own: true, reach: width, near: [] },
+  ];
+  const knots = [...network.nodes.values()]
+    .filter((node) => node.kind === 'knot')
+    .map((node) => {
+      const { half, thickness, centre } = knotSize(node, network, part);
+      const out = part.normal(centre);
+      return {
+        ropes: node.ropes,
+        centre,
+        out,
+        side: cross({ x: 0, y: 1, z: 0 }, out),
+        halfWidth: half + thickness + width / 2,
+        halfHeight: 1.5 * thickness + width / 2,
+      };
+    });
+  const posts = [...network.nodes.values()]
+    .filter((node) => node.kind === 'anchor' && !node.ropes.includes(input.rope))
+    .map((node) => part.toPoint(node.at));
+
+  const travelled = new Float64Array(count);
+  const before = new Float64Array(points.length);
+  const frozen = new Uint8Array(count);
+  frozen[0] = frozen[last] = 1;
+
+  const measure = () => {
+    for (let i = 1; i < count; i++) {
+      travelled[i] = (travelled[i - 1] as number) + pathLength(points, i - 1, i);
+    }
+    return travelled[last] as number;
+  };
+
+  const findNear = () => {
+    for (const strand of strands) {
+      const far = strand.reach + MARGIN;
+      strand.near = Array.from({ length: count }, (_, i) => {
+        const list: number[] = [];
+        const x = points[i * 3] as number;
+        const y = points[i * 3 + 1] as number;
+        const z = points[i * 3 + 2] as number;
+        const end = strand.own ? i - 1 : strand.count - 1;
+        for (let k = 0; k < end; k++) {
+          const dy = (strand.points[k * 3 + 1] as number) - y;
+          if (dy > far || dy < -far) continue;
+          const dx = (strand.points[k * 3] as number) - x;
+          const dz = (strand.points[k * 3 + 2] as number) - z;
+          if (dx * dx + dy * dy + dz * dz < far * far) list.push(k);
+        }
+        return list;
+      });
+    }
+  };
+
+  /** Whether two places on the rope itself are far enough apart along it to touch. */
+  const isSeparate = (strand: Strand, i: number, k: number) =>
+    !strand.own || (travelled[i] as number) - (travelled[k + 1] as number) > stretch;
+
+  const findMeets = (): Omit<Meet, 'under'>[] => {
+    const found: Omit<Meet, 'under'>[] = [];
+    for (let i = 0; i < last; i++) {
+      let from: Vec3 | undefined;
+      for (const strand of strands) {
+        for (const k of strand.near[i] as number[]) {
+          if (!isSeparate(strand, i, k)) continue;
+          from ??= read(points, i);
+          const step = subtract(read(points, i + 1), from);
+          const a = subtract(read(strand.points, k), from);
+          const piece = subtract(read(strand.points, k + 1), read(strand.points, k));
+          const normal = part.normal(from);
+          const area = dot(cross(step, piece), normal);
+          if (area === 0) continue;
+          const mine = dot(cross(a, piece), normal) / area;
+          const theirs = dot(cross(a, step), normal) / area;
+          if (mine < -EDGE || mine > 1 + EDGE || theirs < -EDGE || theirs > 1 + EDGE) continue;
+          const side = area > 0 ? -1 : 1;
+          found.push({ strand, at: i + mine, with: k + theirs, side });
+        }
+      }
+    }
+    // Rope cannot cross the same place twice the same way without coming back in between. Such
+    // pairs are one crossing, found on two neighbouring pieces.
+    const single: Omit<Meet, 'under'>[] = [];
+    for (const meet of found.sort((a, b) => a.at - b.at)) {
+      const before = single.findLast((m) => shiftBetween(m, meet) < SAME);
+      if (before?.side !== meet.side) single.push(meet);
+    }
+    return single;
+  };
+
+  /** Nearest place of each separate pass of a strand along point `i`. */
+  const placesBeside = (strand: Strand, i: number): Place[] => {
+    const places: Place[] = [];
+    const point = read(points, i);
+    const normal = part.normal(point);
+    let best: Place | undefined;
+    let previous = -2;
+    for (const k of strand.near[i] as number[]) {
+      if (!isSeparate(strand, i, k)) continue;
+      if (k !== previous + 1 && best) {
+        places.push(best);
+        best = undefined;
+      }
+      previous = k;
+      const place = placeOn(strand.points, k, point, normal);
+      if (place && (!best || Math.abs(place.away) < Math.abs(best.away))) best = place;
+    }
+    if (best) places.push(best);
+    return places;
+  };
+
+  const shift = (i: number, by: Vec3, amount: number) => {
+    if (i < 0 || i > last || frozen[i]) return;
+    points[i * 3] = (points[i * 3] as number) + by.x * amount;
+    points[i * 3 + 1] = (points[i * 3 + 1] as number) + by.y * amount;
+    points[i * 3 + 2] = (points[i * 3 + 2] as number) + by.z * amount;
+  };
+  /** Moves the rope at a place between two points, and a little of the rope beside it. */
+  const shiftAt = (at: number, by: Vec3, amount: number) => {
+    const i = Math.floor(at);
+    shift(i - 1, by, amount / 2);
+    shift(i, by, amount);
+    shift(i + 1, by, amount);
+    shift(i + 2, by, amount / 2);
+  };
+  const keepOutside = (i: number) => {
+    const point = read(points, i);
+    const depth = lift - part.distance(point);
+    if (depth > 0) shift(i, part.normal(point), depth);
+  };
+
+  const straighten = (round: number) => {
+    for (let n = 1; n < last; n++) {
+      // Changing direction each round treats both ends alike.
+      const i = round % 2 === 0 ? n : last - n;
+      if (frozen[i]) continue;
+      const a = read(points, i - 1);
+      const p = read(points, i);
+      const b = read(points, i + 1);
+      const by = {
+        x: (a.x + b.x) / 2 - p.x,
+        y: (a.y + b.y) / 2 - p.y,
+        z: (a.z + b.z) / 2 - p.z,
+      };
+      const size = length(by);
+      if (size === 0) continue;
+      shift(i, by, Math.min(OVERSHOOT, MAX_MOVE / size));
+      keepOutside(i);
+    }
+  };
+
+  /** Stops the rope sideways at ropes it does not cross here. */
+  const keepBeside = (sides: readonly Place[][][], meets: readonly Meet[], free: Turn[]) => {
+    const spacing = (travelled[last] as number) / last;
+    strands.forEach((strand, s) => {
+      const own = meets.filter((m) => m.strand === strand);
+      const slack = free.filter((turn) => turn.first.strand === strand);
+      for (let i = 1; i < last; i++) {
+        for (const old of sides[s]?.[i] ?? []) {
+          const point = read(points, i);
+          const now = placeNear(strand, i, old.piece, point, part.normal(point));
+          if (!now) continue;
+          const side = old.away < 0 ? -1 : 1;
+          const away = now.away * side;
+          if (away >= strand.reach) continue;
+          const k = now.piece + now.t;
+          if (slack.some((turn) => isInside(turn, i, k))) continue;
+          // Close to a crossing the rope is on its way over or under, so it needs no room.
+          let nearest = Number.POSITIVE_INFINITY;
+          for (const m of own) {
+            const along = Math.abs(m.at - i);
+            nearest = Math.min(nearest, strand.own ? Math.max(along, Math.abs(m.with - k)) : along);
+          }
+          const room = Math.min(Math.max((nearest * spacing) / strand.reach / 2 - 1, 0), 1);
+          const missing = room * strand.reach - away;
+          if (missing <= 0) continue;
+          const push = Math.min(missing, MAX_PUSH) * side;
+          if (strand.own) {
+            shift(i, now.across, push / 2);
+            shift(now.piece, now.across, (-push / 2) * (1 - now.t));
+            shift(now.piece + 1, now.across, (-push / 2) * now.t);
+          } else {
+            shift(i, now.across, push);
+          }
+        }
+      }
+    });
+  };
+
+  /** Keeps a hooked rope around what it is hooked on. */
+  const keepHooked = ({ first, second }: Turn) => {
+    const { strand } = first;
+    // The two crossings lie side by side.
+    const a = pointOn(points, first.at);
+    const b = pointOn(points, second.at);
+    const apart = subtract(b, a);
+    const size = length(apart);
+    const room = strand.own ? KNOT_ROOM * width : width;
+    if (size > 1e-9 && size < room) {
+      const push = Math.min(room - size, MAX_PUSH) / 2 / size;
+      shiftAt(first.at, apart, -push);
+      shiftAt(second.at, apart, push);
+    }
+    // In between, the rope reaches around the strand.
+    const from = Math.ceil(first.at);
+    const to = Math.floor(second.at);
+    let furthest: { i: number; place: Place; away: number } | undefined;
+    for (let i = Math.min(from, to); i <= Math.max(from, to); i++) {
+      const point = read(points, i);
+      const place = placeNear(strand, i, Math.floor(first.with), point, part.normal(point), second);
+      if (!place) return;
+      const away = place.away * first.side;
+      if (!furthest || away > furthest.away) furthest = { i, place, away };
+    }
+    if (!furthest || furthest.away >= strand.reach) return;
+    const { i, place } = furthest;
+    const push = Math.min(strand.reach - furthest.away, 2 * MAX_PUSH) * first.side;
+    const share = strand.own ? 0.5 : 1;
+    // Pushing over about the width of the rope makes the turn round instead of pointed.
+    for (let k = 1; k < last; k++) {
+      const beside = Math.abs((travelled[k] as number) - (travelled[i] as number)) / width;
+      if (beside < 1) shift(k, place.across, push * share * (1 - beside * beside));
+    }
+    if (strand.own) shiftAt(place.piece + place.t, place.across, -push / 2);
+  };
+
+  /** Keeps knots, fixed ends and the held end where they are, with the rope around them. */
+  const keepClear = (meets: readonly Meet[]) => {
+    for (const knot of knots) {
+      const unders = meets.filter((m) => m.under && knot.ropes.includes(m.strand.rope));
+      const inside = (from: Float64Array, i: number) => {
+        const away = subtract(read(from, i), knot.centre);
+        const x = dot(away, knot.side);
+        const roomX = knot.halfWidth - Math.abs(x);
+        const roomY = knot.halfHeight - Math.abs(away.y);
+        if (roomX <= 0 || roomY <= 0 || dot(away, knot.out) < -knot.halfWidth) return null;
+        return { x, y: away.y, roomX, roomY };
+      };
+      for (let i = 1; i < last; i++) {
+        const depth = inside(points, i);
+        if (!depth) continue;
+        const under = unders.some((m) => Math.abs(m.at - i) < 3);
+        // Rope that lies on the knot already can slide along on top of it.
+        const onTop = inside(before, i) || inside(before, i - 1) || inside(before, i + 1);
+        if (onTop && !under) continue;
+        if (depth.roomX < depth.roomY) {
+          shift(i, knot.side, (depth.x < 0 ? -1 : 1) * Math.min(depth.roomX, 2 * MAX_MOVE));
+        } else {
+          shift(i, UP, (depth.y < 0 ? -1 : 1) * Math.min(depth.roomY, 2 * MAX_MOVE));
+        }
+      }
+    }
+    const around = (post: Vec3, i: number) => {
+      const away = subtract(read(points, i), post);
+      const size = length(away);
+      if (size >= width || size === 0) return;
+      shift(i, away, Math.min(width - size, MAX_PUSH) / size);
+    };
+    const total = travelled[last] as number;
+    for (let i = 1; i < last; i++) {
+      for (const post of posts) around(post, i);
+      if ((travelled[i] as number) > stretch) around(read(points, 0), i);
+      if (total - (travelled[i] as number) > stretch) around(read(points, last), i);
+    }
+  };
+
+  /**
+   * Three ropes that each lie on the next cannot slide through each other. The small triangle
+   * between them stays open.
+   */
+  const keepLocked = (corners: Triangle) => {
+    const normal = part.normal(pointOn(points, corners[0].at));
+    for (let n = 0; n < 3; n++) {
+      const [tip, b, c] = [0, 1, 2].map((k) => corners[(n + k) % 3]) as [Meet, Meet, Meet];
+      const at = pointOn(points, tip.at);
+      const from = pointOn(points, b.at);
+      const edge = subtract(pointOn(points, c.at), from);
+      const inward = cross(normal, edge);
+      const size = length(inward);
+      if (size < 1e-9) continue;
+      const height = dot(subtract(at, from), inward) / size;
+      const missing = KNOT_ROOM * 0.85 * width - Math.abs(height);
+      if (missing <= 0) continue;
+      const push = (Math.min(missing, MAX_PUSH) * (height < 0 ? -1 : 1)) / size / 2;
+      for (const [corner, way] of [
+        [tip, push],
+        [b, -push],
+        [c, -push],
+      ] as const) {
+        shiftAt(corner.at, inward, way);
+        if (corner.strand.own) shiftAt(corner.with, inward, way);
+      }
+    }
+  };
+
+  /** Follows each crossing into the next round. Returns those that vanished but may not. */
+  const follow = (old: readonly Meet[], locked: ReadonlySet<Meet>) => {
+    const found = findMeets();
+    const pairs = found
+      .flatMap((now) => old.map((was) => ({ now, was, away: shiftBetween(now, was) })))
+      .filter(({ now, was, away }) => away < SHIFT && now.side === was.side)
+      .sort((a, b) => a.away - b.away);
+    const chosen = new Map<Omit<Meet, 'under'>, boolean>();
+    const kept = new Set<Meet>();
+    for (const { now, was } of pairs) {
+      if (chosen.has(now) || kept.has(was)) continue;
+      chosen.set(now, was.under);
+      kept.add(was);
+    }
+    // New crossings come in pairs, and both lie the same way as the rope around them.
+    const fresh = new Map<Omit<Meet, 'under'>, boolean>();
+    for (const now of found) {
+      if (chosen.has(now)) continue;
+      const partner = [...fresh.keys()].find(
+        (other) => other.side !== now.side && shiftBetween(now, other) < SHIFT,
+      );
+      let nearest = 2 * SHIFT;
+      let under = false;
+      for (const was of partner ? [] : old) {
+        const away = shiftBetween(now, was);
+        if (away >= nearest) continue;
+        nearest = away;
+        under = was.under;
+      }
+      fresh.set(now, partner ? (fresh.get(partner) as boolean) : under);
+    }
+    const meets = found.map(
+      (now): Meet => ({ ...now, under: chosen.get(now) ?? fresh.get(now) ?? false }),
+    );
+
+    const lost: Meet[] = [];
+    const gone = old.filter((was) => !kept.has(was));
+    const paired = new Set<Meet>();
+    for (const was of gone) {
+      if (paired.has(was)) continue;
+      const partner = gone.find(
+        (other) =>
+          other !== was &&
+          !paired.has(other) &&
+          other.strand === was.strand &&
+          other.side !== was.side &&
+          other.under === was.under,
+      );
+      if (partner) {
+        paired.add(was).add(partner);
+        continue;
+      }
+      // A loop with nothing in it just disappears.
+      const loop = was.strand.own ? was.at - was.with : Number.POSITIVE_INFINITY;
+      const spacing = (travelled[last] as number) / last;
+      if (loop * spacing < 1.5 * stretch && !locked.has(was)) continue;
+      lost.push(was);
+    }
+    return { meets, lost };
+  };
+
+  let total = measure();
+  const start = total;
+  findNear();
+  const stored = possibleCrossings(network, part, spec, input.crossings, (at) => {
+    const index = along.findIndex((place) => place >= at);
+    return read(points, index < 0 ? last : index);
+  });
+  let meets = findMeets().map((m): Meet => {
+    const own = m.strand.own ? mix(along, m.with) : undefined;
+    return { ...m, under: isUnder(stored, m.strand.rope, mix(along, m.at), own) };
+  });
+
+  // Only a rope that got shorter is shown. That makes the amount enough to repeat the result.
+  let best = { points: points.slice(), meets, length: total };
+  let round = 0;
+  let moved = 0;
+  let checkedAt = 0;
+  let checkedLength = total;
+  let tight = count < 3;
+
+  const work = () => {
+    round++;
+    before.set(points);
+    const turns = findTurns(meets);
+    const free = turns.filter(({ first, second }) => first.under === second.under);
+    const hooks = turns.filter(({ first, second }) => first.under !== second.under);
+    const triangles = findTriangles(meets, (4 * width * last) / total);
+    const locked = new Set([...hooks.flatMap((t) => [t.first, t.second]), ...triangles.flat()]);
+    const sides = strands.map((strand) =>
+      strand.near.map((list, i) => (list.length > 0 ? placesBeside(strand, i) : [])),
+    );
+
+    straighten(round);
+    keepBeside(sides, meets, free);
+    keepClear(meets);
+    for (const triangle of triangles) keepLocked(triangle);
+    for (const hook of hooks) keepHooked(hook);
+    for (let i = 1; i < last; i++) keepOutside(i);
+
+    total = measure();
+    let next = follow(meets, locked);
+    for (let attempt = 0; next.lost.length > 0 && attempt < 3; attempt++) {
+      // Over and under never change. Rope that cannot keep them stays where it was.
+      for (const m of next.lost) {
+        for (const at of m.strand.own ? [m.at, m.with] : [m.at]) {
+          const reach = 3 * (attempt + 1);
+          const from = Math.max(1, Math.floor(at) - reach);
+          const to = Math.min(last - 1, Math.floor(at) + reach);
+          points.set(before.subarray(from * 3, (to + 1) * 3), from * 3);
+          frozen.fill(1, from, to + 1);
+        }
+      }
+      total = measure();
+      next = follow(meets, locked);
+    }
+    if (next.lost.length > 0) {
+      points.set(before);
+      total = measure();
+      tight = true;
+      return;
+    }
+    meets = next.meets;
+
+    let largest = 0;
+    for (let i = 0; i < points.length; i++) {
+      largest = Math.max(largest, Math.abs((points[i] as number) - (before[i] as number)));
+    }
+    moved += largest;
+    if (moved > LIST_LASTS) {
+      findNear();
+      moved = 0;
+    }
+    if (total < best.length) {
+      best.points.set(points);
+      best = { points: best.points, meets, length: total };
+    }
+    if (round - checkedAt >= TIGHT_ROUNDS) {
+      tight = checkedLength - best.length < TIGHT_GAIN;
+      checkedAt = round;
+      checkedLength = best.length;
+    }
+  };
+
+  return {
+    tightenTo(amount, maxRounds = Number.POSITIVE_INFINITY) {
+      for (let n = 0; n < maxRounds && !tight && start - best.length < amount; n++) work();
+      const places = Array.from({ length: count }, (_, i) => part.toSurface(read(best.points, i)));
+      const end = input.route.path.at(-1) ?? input.route.start;
+      return {
+        route: { start: input.route.start, path: [...places.slice(1, -1), end] },
+        crossings: best.meets.map(({ strand, at, with: other, under }) =>
+          strand.own
+            ? { rope: strand.rope, at, with: other, under }
+            : { rope: strand.rope, at, under },
+        ),
+        amount: start - best.length,
+        tight,
+      };
+    },
+  };
+
+  function placeNear(
+    strand: Strand,
+    i: number,
+    piece: number,
+    point: Vec3,
+    normal: Vec3,
+    until?: Meet,
+  ): Place | undefined {
+    // The nearest place moves little from round to round, so only its surroundings matter.
+    const from = Math.min(piece, until ? Math.floor(until.with) : piece) - 4;
+    const to = Math.max(piece, until ? Math.floor(until.with) : piece) + 4;
+    const end = strand.own ? i - 1 : strand.count - 1;
+    let best: Place | undefined;
+    for (let k = Math.max(from, 0); k <= to && k < end; k++) {
+      const place = placeOn(strand.points, k, point, normal);
+      if (place && (!best || Math.abs(place.away) < Math.abs(best.away))) best = place;
+    }
+    return best;
+  }
+}
+
+const UP: Vec3 = { x: 0, y: 1, z: 0 };
+
+/** Spreads points evenly along a route. `along` gives each point's place on the old path. */
+function resample({ start, path }: Route, part: ShapePart, lift: number) {
+  const stops = [start, ...path];
+  const lengths = stops.slice(1).map((stop, i) => distanceBetween(part, stops[i] ?? start, stop));
+  const total = lengths.reduce((sum, size) => sum + size, 0);
+  const pieces = Math.max(1, Math.round(total / SPACING));
+  const points = new Float64Array((pieces + 1) * 3);
+  const along = new Float64Array(pieces + 1);
+  let stop = 0;
+  let passed = 0;
+  for (let i = 0; i <= pieces; i++) {
+    const at = (total * i) / pieces;
+    while (stop < lengths.length - 1 && passed + (lengths[stop] as number) < at) {
+      passed += lengths[stop++] as number;
+    }
+    const size = lengths[stop] as number;
+    const t = size > 0 ? Math.min((at - passed) / size, 1) : 0;
+    const surface = part.toPoint(between(stops[stop] ?? start, stops[stop + 1] ?? start, t));
+    const normal = part.normal(surface);
+    points[i * 3] = surface.x + normal.x * lift;
+    points[i * 3 + 1] = surface.y + normal.y * lift;
+    points[i * 3 + 2] = surface.z + normal.z * lift;
+    along[i] = stop + t;
+  }
+  return { points, along };
+}
+
+function shiftBetween(a: Omit<Meet, 'under'>, b: Omit<Meet, 'under'>): number {
+  if (a.strand !== b.strand) return Number.POSITIVE_INFINITY;
+  return Math.abs(a.at - b.at) + Math.abs(a.with - b.with);
+}
+
+function isInside({ first, second }: Turn, at: number, other: number): boolean {
+  if (at < first.at - 1 || at > second.at + 1) return false;
+  if (!first.strand.own) return true;
+  const from = Math.min(first.with, second.with);
+  const to = Math.max(first.with, second.with);
+  return other >= from - 2 && other <= to + 2;
+}
+
+/** Finds where the rope crosses a strand and comes back, with no crossing of it in between. */
+function findTurns(meets: readonly Meet[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const first of meets) {
+    let second: Meet | undefined;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const m of meets) {
+      if (m.strand !== first.strand || m.at <= first.at) continue;
+      // A strand that stays still is followed along the rope, so the next crossing decides.
+      const size = m.at - first.at + (m.strand.own ? Math.abs(m.with - first.with) : 0);
+      if (size >= nearest) continue;
+      if (m.strand.own && (m.side === first.side || Math.max(m.with, first.with) >= first.at)) {
+        continue;
+      }
+      nearest = size;
+      second = m;
+    }
+    if (second && second.side !== first.side) turns.push({ first, second });
+  }
+  return turns;
+}
+
+type Triangle = readonly [Meet, Meet, Meet];
+
+/** Finds small triangles of three ropes that each lie on the next one, going around. */
+function findTriangles(meets: readonly Meet[], size: number): Triangle[] {
+  const found: Triangle[] = [];
+  const own = meets.filter((m) => m.strand.own);
+  const close = (a: number, b: number) => Math.abs(a - b) < size;
+  for (const self of own) {
+    // The rope crosses itself, and both passes cross the same other rope.
+    for (const early of meets) {
+      if (early.strand.own || !close(early.at, self.with)) continue;
+      for (const late of meets) {
+        if (late.strand !== early.strand || late === early || !close(late.at, self.at)) continue;
+        // The later pass is on top unless `under` says otherwise.
+        if (early.under !== late.under && self.under === early.under) {
+          found.push([self, early, late]);
+        }
+      }
+    }
+    // Three passes of the rope itself: the first with the second, and both with the third.
+    for (const a of own) {
+      if (a === self || !close(a.with, self.with) || a.at <= self.at) continue;
+      for (const b of own) {
+        if (b === a || b === self || !close(b.with, self.at) || !close(b.at, a.at)) continue;
+        if (self.under === b.under && self.under !== a.under) found.push([self, a, b]);
+      }
+    }
+  }
+  return found;
+}
+
+function placeOn(points: Float64Array, piece: number, point: Vec3, normal: Vec3): Place | null {
+  const start = read(points, piece);
+  const along = subtract(read(points, piece + 1), start);
+  const across = cross(normal, along);
+  const size = length(across);
+  if (size < 1e-9) return null;
+  const from = subtract(point, start);
+  const t = Math.min(Math.max(dot(from, along) / dot(along, along), 0), 1);
+  const away = subtract(from, { x: along.x * t, y: along.y * t, z: along.z * t });
+  const up = dot(away, normal);
+  const flat = length({
+    x: away.x - normal.x * up,
+    y: away.y - normal.y * up,
+    z: away.z - normal.z * up,
+  });
+  return {
+    piece,
+    t,
+    away: dot(away, across) < 0 ? -flat : flat,
+    across: { x: across.x / size, y: across.y / size, z: across.z / size },
+  };
+}
+
+function pointOn(points: Float64Array, at: number): Vec3 {
+  const i = Math.floor(at);
+  const a = read(points, i);
+  const b = read(points, Math.min(i + 1, points.length / 3 - 1));
+  const t = at - i;
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+}
+
+function mix(values: Float64Array, at: number): number {
+  const i = Math.floor(at);
+  const from = values[i] as number;
+  return from + ((values[i + 1] ?? from) - from) * (at - i);
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function read(points: Float64Array, index: number): Vec3 {
+  const i = index * 3;
+  return { x: points[i] as number, y: points[i + 1] as number, z: points[i + 2] as number };
+}

@@ -5,15 +5,17 @@ import { createView, type View } from '../render/view.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { connectSlider } from '../ui/slider.ts';
 import { connectDragging, type DragMessage } from './dragging.ts';
-import { createTying } from './tying.ts';
+import { connectTightening } from './tightening.ts';
+import { createTying, type TightenState } from './tying.ts';
 
 const container = document.querySelector<HTMLElement>('#view');
 const status = document.querySelector<HTMLElement>('#status');
 const versionLabel = document.querySelector<HTMLElement>('#version');
 const mirror = document.querySelector<HTMLInputElement>('#mirror');
 const under = document.querySelector<HTMLInputElement>('#under');
+const tighten = document.querySelector<HTMLButtonElement>('#tighten');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
-if (!container || !status || !versionLabel || !mirror || !under || !reset) {
+if (!container || !status || !versionLabel || !mirror || !under || !tighten || !reset) {
   throw new Error('index.html is missing one of its elements');
 }
 
@@ -45,6 +47,15 @@ function describeDrag(message: DragMessage): string {
   return parts.filter(Boolean).join(' · ');
 }
 
+function describeTightening({ amount, turns, left, tight }: TightenState): string {
+  const parts = [
+    `${amount.toFixed(1)} cm tightened`,
+    `${turns.toFixed(1)} turns, ${Math.round(left)} cm of rope left`,
+    tight && 'Tight: nothing more to take out',
+  ];
+  return parts.filter(Boolean).join(' · ');
+}
+
 try {
   const cylinder = createCylinder(startingTie.shape.radius, startingTie.shape.height);
   let view: View | undefined;
@@ -71,6 +82,10 @@ try {
     isUnder: () => under.checked,
     onMessage: showMessage,
   });
+  connectTightening(tighten, tying, 'P', (state) => {
+    status.textContent = `${describeTightening(state)} · ${created.backend}`;
+  });
+  tighten.disabled = false;
   mirror.disabled = false;
   under.disabled = false;
   window.addEventListener('keydown', (event) => {

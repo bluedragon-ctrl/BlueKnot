@@ -54,12 +54,16 @@ export function routeTurns({ start, path }: Route): number {
  *
  * Rope is laid down behind the end and stays there. Moving back picks it up again, so the rope
  * unwinds. The end stops when the rope is used up.
+ *
+ * The first `firm` places are tied tight. They are only picked up when the end is really there, so
+ * that a small knot close to the end does not come undone by itself.
  */
 export function dragEnd(
   part: ShapePart,
   route: Route,
   target: SurfacePosition,
   ropeLength: number,
+  firm = 0,
 ): { readonly route: Route; readonly taut: boolean } {
   const { start } = route;
   const laid = route.path.slice(0, -1);
@@ -76,7 +80,8 @@ export function dragEnd(
     // passing close to an earlier turn does nothing.
     while (laid.length > 0) {
       const before = laid.at(-2) ?? start;
-      if (distanceBetween(part, before, next) >= FREE) break;
+      const near = laid.length <= firm ? STEP : FREE;
+      if (distanceBetween(part, before, next) >= near) break;
       laidLength -= distanceBetween(part, before, laid.pop() as SurfacePosition);
     }
 
