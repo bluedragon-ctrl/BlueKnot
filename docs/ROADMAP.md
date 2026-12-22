@@ -1,6 +1,6 @@
 # BlueKnot roadmap
 
-Each stage ends with something you can run and review. Later stages are less certain and will be adjusted by what we learn.
+The next concrete tasks are in `BACKLOG.md`. Each stage ends with something you can run and review. Later stages are less certain and will be adjusted by what we learn.
 
 ## Stage 0: Decisions
 

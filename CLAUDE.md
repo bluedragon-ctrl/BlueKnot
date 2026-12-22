@@ -1,6 +1,6 @@
 # BlueKnot
 
-Web app for simulating decorative rope tying around 3D objects. Read `docs/ARCHITECTURE.md` before changing the model, solver or tie format, and `docs/ROADMAP.md` for the current stage.
+Web app for simulating decorative rope tying around 3D objects. Start with `docs/BACKLOG.md`: it says where we are and what comes next. Read `docs/ARCHITECTURE.md` before changing the model, solver or tie format, and `docs/ROADMAP.md` for the bigger stages.
 
 ## Working with the user
 
@@ -8,6 +8,12 @@ Web app for simulating decorative rope tying around 3D objects. Read `docs/ARCHI
 - Work one roadmap stage at a time and stop for review where it says so.
 - If something works badly, say so plainly and propose alternatives. Do not hide it with special cases.
 - After each increment, say what to try and what to look for.
+
+## Backlog
+
+- Without another request, propose the item under "Next" in `docs/BACKLOG.md`.
+- Update the backlog in the same pull request as the work: tick or move finished items, correct "Where we are", and make the following item the new "Next" with enough detail to start from a fresh session.
+- Add new ideas, problems and open questions as they appear. Remove questions once answered.
 
 ## Commands
 
