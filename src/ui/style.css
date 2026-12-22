@@ -45,6 +45,13 @@ body {
   margin-left: 10px;
 }
 
+#tighten {
+  margin-left: 10px;
+  /* Holding a finger on it should not select text or scroll. */
+  touch-action: none;
+  user-select: none;
+}
+
 #version {
   position: fixed;
   right: 16px;

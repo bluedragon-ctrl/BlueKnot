@@ -119,6 +119,45 @@ test('passes under a rope while Shift is held', async ({ page }, testInfo) => {
   expect(errors).toEqual([]);
 });
 
+test('tightens the loose rope while the button is held', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  const text = async () => (await status.textContent()) ?? '';
+  const amount = async () => Number(/([\d.]+) cm tightened/.exec(await text())?.[1]);
+  const left = async () => Number(/(\d+) cm of rope left/.exec(await text())?.[1]);
+
+  // A loop over the blue ropes and back, which holds nothing.
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  for (const [x, y] of [
+    [546, 270],
+    [400, 270],
+    [400, 330],
+    [546, 340],
+  ] as const) {
+    await page.mouse.move(x, y, { steps: 10 });
+  }
+  await expect(status).toContainText('rope left');
+  await page.mouse.up();
+
+  const button = page.getByRole('button', { name: 'Tighten' });
+  await button.click();
+  await expect.poll(amount).toBeGreaterThanOrEqual(2);
+  // A click ends by itself, long before the rope is tight.
+  await page.waitForTimeout(500);
+  const [clicked, before] = [await amount(), await left()];
+  expect(clicked).toBeLessThan(5);
+  expect(await text()).not.toContain('Tight:');
+
+  await button.hover();
+  await page.mouse.down();
+  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 60_000 });
+  await page.mouse.up();
+  expect(await left()).toBeGreaterThan(before + 5);
+  await page.screenshot({ path: testInfo.outputPath('tight.png') });
+  expect(errors).toEqual([]);
+});
+
 test('the right button rotates over a rope', async ({ page }, testInfo) => {
   await open(page, testInfo.project.metadata);
   const status = page.locator('#status');

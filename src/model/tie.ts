@@ -24,7 +24,7 @@ export interface RopeSpec {
   readonly length: number;
 }
 
-export type Step = PlaceStep | KnotStep | PullStep | WrapStep;
+export type Step = PlaceStep | KnotStep | PullStep | WrapStep | TightenStep;
 
 /** Lays a rope on the object, held at both ends. */
 export interface PlaceStep {
@@ -68,7 +68,8 @@ export interface PullStep extends Pull {
 /**
  * Lays the loose part of a rope along the surface. It passes over everything laid before it,
  * except where a crossing says otherwise.
- * The path starts after the last fixed point and replaces the loose part's earlier path.
+ * The path starts after the last fixed point and replaces the loose part's earlier path, unless
+ * `after` is given.
  */
 export interface WrapStep {
   readonly id: string;
@@ -76,6 +77,21 @@ export interface WrapStep {
   readonly rope: string;
   readonly path: readonly SurfacePosition[];
   readonly crossings?: readonly Crossing[];
+  /**
+   * Centimetres of the loose part, as it lies now, that stay before this path continues. Used
+   * once the rope has been tightened, because the tightened places are not stored. Places in
+   * `crossings` then count from there, and a negative `with` counts back into what stayed.
+   */
+  readonly after?: number;
+}
+
+/** Pulls slack out of the loose part of a rope. Its end stays where it is. */
+export interface TightenStep {
+  readonly id: string;
+  readonly do: 'tighten';
+  readonly rope: string;
+  /** Rope to take out, in centimetres. Less comes out if the rope gets tight before that. */
+  readonly amount: number;
 }
 
 /**

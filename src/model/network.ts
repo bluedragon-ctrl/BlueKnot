@@ -7,6 +7,7 @@ import type {
   PullStep,
   RopeSpec,
   Tie,
+  TightenStep,
   WrapStep,
 } from './tie.ts';
 
@@ -30,7 +31,25 @@ export interface Section {
   readonly route?: readonly SurfacePosition[];
   /** Where a loose end passes over or under other ropes. */
   readonly crossings?: readonly Crossing[];
+  /** What happened to the loose end after that, in order. The solver works these out. */
+  readonly changes?: readonly LooseChange[];
+  /** Where the end was before those changes. */
+  readonly laidEnd?: SurfacePosition | undefined;
 }
+
+export type LooseChange =
+  | {
+      readonly kind: 'tighten';
+      readonly amount: number;
+      /** Pulls made before this, as they decide where the other ropes were. */
+      readonly pulls: readonly Pull[];
+    }
+  | {
+      readonly kind: 'continue';
+      readonly after: number;
+      readonly path: readonly SurfacePosition[];
+      readonly crossings: readonly Crossing[];
+    };
 
 export interface Network {
   readonly ropes: ReadonlyMap<string, RopeSpec>;
@@ -126,27 +145,49 @@ export function buildNetwork(tie: Tie): Network {
     }
   };
 
-  const wrap = (step: WrapStep) => {
+  const looseEnd = (step: WrapStep | TightenStep) => {
     const sections = sectionsByRope.get(step.rope);
     const last = sections?.at(-1);
     if (!sections || !last?.route) {
       throw new StepError(step.id, `rope "${step.rope}" has no loose end`);
     }
-    const at = step.path.at(-1);
-    if (!at) throw new StepError(step.id, 'a path needs at least one point');
-    nodes.set(last.to, { ...(nodes.get(last.to) as NetworkNode), at });
-    sections[sections.length - 1] = {
-      ...last,
-      route: step.path.slice(0, -1),
-      crossings: step.crossings ?? [],
+    const change = (section: Partial<Section>) => {
+      sections[sections.length - 1] = { ...last, ...section };
     };
+    return { last, change };
+  };
+
+  const wrap = (step: WrapStep) => {
+    const { last, change } = looseEnd(step);
+    const { path, crossings = [], after } = step;
+    const at = path.at(-1);
+    if (!at) throw new StepError(step.id, 'a path needs at least one point');
+    const before = (nodes.get(last.to) as NetworkNode).at;
+    nodes.set(last.to, { ...(nodes.get(last.to) as NetworkNode), at });
+    if (after === undefined) {
+      change({ route: path.slice(0, -1), crossings, changes: [], laidEnd: undefined });
+      return;
+    }
+    if (!(after >= 0)) throw new StepError(step.id, 'a path cannot continue before the start');
+    const next: LooseChange = { kind: 'continue', after, path, crossings };
+    change({ changes: [...(last.changes ?? []), next], laidEnd: last.laidEnd ?? before });
+  };
+
+  const tighten = (step: TightenStep) => {
+    const { last, change } = looseEnd(step);
+    if (!(step.amount >= 0)) throw new StepError(step.id, 'the amount cannot be negative');
+    const next: LooseChange = { kind: 'tighten', amount: step.amount, pulls: [...pulls.values()] };
+    // The end can move again later, so the first change remembers where it was.
+    const laidEnd = last.laidEnd ?? (nodes.get(last.to) as NetworkNode).at;
+    change({ changes: [...(last.changes ?? []), next], laidEnd });
   };
 
   for (const step of tie.steps) {
     if (step.do === 'place') place(step);
     else if (step.do === 'knot') knot(step);
     else if (step.do === 'pull') pull(step);
-    else wrap(step);
+    else if (step.do === 'wrap') wrap(step);
+    else tighten(step);
   }
   return {
     ropes,

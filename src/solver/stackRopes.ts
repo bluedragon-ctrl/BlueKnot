@@ -29,6 +29,8 @@ interface Layer {
   readonly travelled: Float64Array;
   /** Points held by a knot, which cannot rise. */
   readonly tied: ReadonlySet<number>;
+  /** Points with another rope on top, which holds them down. */
+  readonly pressed: Set<number>;
 }
 
 /** The upper rope's point has to be `clearance` above a place on the lower rope. */
@@ -65,20 +67,61 @@ export function stackRopes(
     below.push(layer);
   });
 
+  for (const { lower, piece } of contacts) lower.pressed.add(piece).add(piece + 1);
+
+  if (!stack(contacts)) {
+    // In a tight knot, ropes can lie on each other in a circle. No height is right then, so none
+    // gets higher than all that lies below it there.
+    for (const { lifted } of layers) lifted.fill(0);
+    stack(contacts, highestLifts(contacts));
+  }
+  return lines.map((line, i) => withHeights(line, layers[i] as Layer, part));
+}
+
+/** Raises ropes until each lies on what is below it. Returns false if that never ends. */
+function stack(contacts: readonly Contact[], limits?: ReadonlyMap<Layer, Float64Array>): boolean {
   for (let round = 0; round < MAX_ROUNDS; round++) {
     let moved = false;
     for (const { upper, index, lower, piece, t, clearance } of contacts) {
       if (upper.tied.has(index)) continue;
       const from = heightOf(lower, piece);
       const height = from + (heightOf(lower, piece + 1) - from) * t + clearance;
-      const lift = height - (upper.base[index] as number);
+      const limit = limits?.get(upper)?.[index] ?? Number.POSITIVE_INFINITY;
+      const lift = Math.min(height - (upper.base[index] as number), limit);
       if (lift <= (upper.lifted[index] as number) + STILL) continue;
       raise(upper, index, lift);
       moved = true;
     }
-    if (!moved) break;
+    if (!moved) return true;
   }
-  return lines.map((line, i) => withHeights(line, layers[i] as Layer, part));
+  return false;
+}
+
+/** For each point, how high it would lie on top of every rope that is directly below it. */
+function highestLifts(contacts: readonly Contact[]): Map<Layer, Float64Array> {
+  const limits = new Map<Layer, Float64Array>();
+  const seen = new Map<Layer, Map<number, Contact[]>>();
+  for (const contact of contacts) {
+    const { upper, index } = contact;
+    const points = seen.get(upper) ?? new Map<number, Contact[]>();
+    seen.set(upper, points.set(index, [...(points.get(index) ?? []), contact]));
+  }
+  for (const [upper, points] of seen) {
+    const own = new Float64Array(upper.count);
+    limits.set(upper, own);
+    for (const [index, below] of points) {
+      let ground = 0;
+      let height = 0;
+      below.forEach(({ lower, piece, clearance }, i) => {
+        ground = Math.max(ground, lower.base[piece] as number);
+        // Pieces next to each other are the same pass of a rope.
+        const same = below.findIndex((c) => c.lower === lower && Math.abs(c.piece - piece) <= 3);
+        if (same === i) height += clearance;
+      });
+      own[index] = ground + height - (upper.base[index] as number);
+    }
+  }
+  return limits;
 }
 
 /** Rope this close behind a point is the same stretch, not an earlier turn. In centimetres. */
@@ -107,6 +150,23 @@ export function touchesKnot(
   });
 }
 
+/**
+ * Leaves out crossings under other ropes where a knot is in the way, for example after choosing
+ * thicker rope. The rope goes over there. `pointAt` finds a place along the path.
+ */
+export function possibleCrossings(
+  network: Network,
+  part: ShapePart,
+  rope: RopeSpec,
+  crossings: readonly Crossing[],
+  pointAt: (at: number) => Vec3,
+): Crossing[] {
+  return crossings.filter(
+    ({ under, rope: other, at }) =>
+      !under || other === rope.id || !touchesKnot(network, part, rope, pointAt(at)),
+  );
+}
+
 function asLayer(line: RopeLine, network: Network, part: ShapePart): Layer {
   const { strands, thickness } = network.ropes.get(line.rope) as RopeSpec;
   const { points } = line;
@@ -129,6 +189,7 @@ function asLayer(line: RopeLine, network: Network, part: ShapePart): Layer {
     lifted: new Float64Array(count),
     travelled,
     tied: new Set(tied.map((s) => s.last)),
+    pressed: new Set(),
   };
 }
 
@@ -136,12 +197,18 @@ function heightOf({ base, lifted }: Layer, index: number): number {
   return (base[index] as number) + (lifted[index] as number);
 }
 
-/** Lifts a point, and the rope on both sides of it so that it comes down gently. */
-function raise({ lifted, travelled, thickness, count, tied }: Layer, index: number, lift: number) {
+/**
+ * Lifts a point, and the rope on both sides of it so that it comes down gently.
+ *
+ * Rope held down by another one is not lifted along. In a hook, the ropes would otherwise keep
+ * raising each other.
+ */
+function raise(layer: Layer, index: number, lift: number) {
+  const { lifted, travelled, thickness, count, tied, pressed } = layer;
   lifted[index] = lift;
   const reach = RAMP * Math.min(lift, RAMP_LIMIT * thickness);
   for (const way of [-1, 1]) {
-    for (let k = index + way; k >= 0 && k < count && !tied.has(k); k += way) {
+    for (let k = index + way; k >= 0 && k < count && !tied.has(k) && !pressed.has(k); k += way) {
       const away = Math.abs((travelled[k] as number) - (travelled[index] as number));
       const near = 1 - away / reach;
       if (near <= 0) break;
@@ -175,12 +242,9 @@ function addContacts(
   const along = line.along as Float64Array;
   const rope = network.ropes.get(line.rope) as RopeSpec;
   const stored = network.sections.find((s) => s.rope === line.rope && s.route)?.crossings ?? [];
-  const crossings = stored.filter((crossing) => {
-    // Next to a knot there is no room underneath, for example after choosing thicker rope.
-    if (!crossing.under || crossing.rope === line.rope) return true;
-    const index = along.findIndex((place) => place >= crossing.at);
-    const point = read(line.points, index < 0 ? own.count - 1 : index);
-    return !touchesKnot(network, part, rope, point);
+  const crossings = possibleCrossings(network, part, rope, stored, (at) => {
+    const index = along.findIndex((place) => place >= at);
+    return read(line.points, index < 0 ? own.count - 1 : index);
   });
 
   const add = (index: number, lower: Layer, meeting: Meeting) => {
@@ -215,7 +279,8 @@ function pieceAt({ count }: Layer, index: number): { piece: number; t: number } 
   return index < count - 1 ? { piece: index, t: 0 } : { piece: index - 1, t: 1 };
 }
 
-function isUnder(
+/** What the nearest stored crossing with a rope says, or over when there is none. */
+export function isUnder(
   crossings: readonly Crossing[],
   rope: string,
   at: number,
@@ -298,7 +363,7 @@ export function meet(
   }
 }
 
-function knotSize(node: NetworkNode, network: Network, part: ShapePart) {
+export function knotSize(node: NetworkNode, network: Network, part: ShapePart) {
   const ropes = node.ropes.map((id) => network.ropes.get(id) as RopeSpec);
   return {
     thickness: Math.max(...ropes.map((rope) => rope.thickness)),
@@ -335,6 +400,7 @@ function knotFronts(network: Network, part: ShapePart): Layer[] {
           lifted: new Float64Array(3),
           travelled: Float64Array.of(0, half, 2 * half),
           tied: new Set(),
+          pressed: new Set(),
         };
       });
     });

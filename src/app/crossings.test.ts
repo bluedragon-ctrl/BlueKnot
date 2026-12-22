@@ -97,6 +97,28 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     expect(heightAbove(tying, 'L')).toBeGreaterThan(thickness * 0.9);
   });
 
+  it.each([-0.1, -0.13])('stays low where the rope hooks back at %s', (turn) => {
+    const tying = make();
+    const upper: [number, number][] = [
+      [0.1, 0.84],
+      [0.1, 0.65],
+      [turn, 0.65],
+      [turn, 0.58],
+    ];
+    const lower: [number, number][] = [...upper, [0.12, 0.58], [0.12, 0.5]];
+    let turned = false;
+    drag(tying, lower, (u) => {
+      turned ||= u <= turn;
+      return turned;
+    });
+    expect(unders(tying)).toEqual(['R false', 'L false', 'L true', 'R true']);
+    // On each other at most: the hooked rope, a blue one, and the hooked rope again.
+    for (const line of tying.scene.lines) {
+      const highest = Math.max(...toPoints(line).map((p) => cylinder.distance(p)));
+      expect(highest).toBeLessThan(thickness * 3.6);
+    }
+  });
+
   it('looks the same after letting go, and with Shift released later', () => {
     const tying = make();
     const { held } = drag(tying, across, (u) => u > -0.08);

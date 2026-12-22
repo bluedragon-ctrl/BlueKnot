@@ -170,6 +170,18 @@ Current limits:
 
 `src/solver/crossings.ts` follows the crossings during a drag. Each one gets the user's choice when it appears and keeps it. Until the other rope is actually crossed, the choice can still change.
 
+**Tightening** is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still.
+
+- Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
+- Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
+- Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too.
+- If a crossing would still get lost, the rope there goes back and stays fixed for the rest of that press. This makes it less tight, but never unties it.
+- Hand-tied knots stay about one and a half rope widths open, because ropes lie in layers and every crossing needs its own place.
+
+`src/solver/looseRopes.ts` runs these steps in order and returns the resulting route, so laying, stacking and dragging do not need to know about tightening.
+
+**Stacking** raises a rope gently where it passes over another, except where a third rope holds it down. In a tight knot, ropes can lie on each other in a circle. No height is right then, so each rope is limited to the height of everything directly below it, and ropes may cut into each other slightly.
+
 If settling reaches the step limit, the result says `settled: false` and the UI shows it.
 
 ### From dragging to a finished step
@@ -234,11 +246,13 @@ Rules:
 - A direct pull names its rope, the two nodes around the section, and the place along it: `{ "do": "pull", "rope": "L", "between": ["k1", "k2"], "at": 0.5, "to": {...}, "mirror": true }`. A later pull on the same section replaces it. `mirror` adds the same pull on the opposite rope of the knots. The hooked form above, which names a node, is not implemented yet.
 - `loose: true` on `place` leaves the rope's end free. `{ "do": "wrap", "rope": "P", "path": [...], "crossings": [...] }` then lays the loose part. Its path starts after the last fixed point and replaces any earlier path.
 - A wrap's crossings look like `{ "rope": "L", "at": 12.4, "under": true }`. `at` is the place along the path: 12.4 lies between its 12th and 13th place. Where the rope meets itself, `with` gives the place on the earlier part. When ropes shift later, the nearest crossing with the same rope applies.
+- `{ "do": "tighten", "rope": "P", "amount": 12.5 }` takes that many centimetres out of the loose part, or fewer if it gets tight before. It uses the other ropes as they were at that step. Pulling them later does not tighten again.
+- A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed. Without `after`, a wrap replaces everything, including the tightening.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
 
-Further step kinds, added only when needed: `cross`, `tighten`, `unlock`, `attachToHook`.
+Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 
 **Undo** removes the last step and restores the solver state saved after the step before it. **Replay** rebuilds from an empty scene. Both must give the same result, and a test checks this.
 
@@ -261,6 +275,7 @@ Further step kinds, added only when needed: `cross`, `tighten`, `unlock`, `attac
 | Wheel | Zoom |
 | Shift while wrapping, or the "Go under" switch | Pass under the next rope instead of over it |
 | Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
+| Hold the Tighten button | Take slack out of the loose rope. A click takes out about 2 cm |
 | Esc while holding a rope | Cancel |
 | M | Mirror pulls on or off |
 
@@ -275,6 +290,7 @@ Input uses pointer events, so mouse, pen and touch share one path. Hover must ne
 | Shapes | Distances, normals, converting surface positions both ways |
 | Knots | Every knot at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
+| Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
 | Repeatability | Same steps twice give identical numbers; undo equals replay |
 | Release jump | Difference between the dragged and the settled result stays small |

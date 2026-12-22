@@ -89,3 +89,34 @@ describe('refuses impossible steps and names the step', () => {
     expect(build).toThrow(message);
   });
 });
+
+describe('tightening', () => {
+  const to = { part: 'body', u: 0.3, v: 0.6 };
+  const wrap: Step = { id: 'w', do: 'wrap', rope: 'P', path: [at, to] };
+  const tighten: Step = { id: 't', do: 'tighten', rope: 'P', amount: 5 };
+  const onwards: Step = { id: 'o', do: 'wrap', rope: 'P', path: [at], after: 12 };
+  const looseOf = (...steps: Step[]) =>
+    buildNetwork(withSteps(...startingTie.steps, ...steps)).sections.find((s) => s.route);
+
+  it('keeps the changes in order, and where the end was before them', () => {
+    const loose = looseOf(wrap, tighten, onwards);
+    expect(loose?.changes?.map((change) => change.kind)).toEqual(['tighten', 'continue']);
+    expect(loose?.laidEnd).toEqual(to);
+  });
+
+  it('starts again with a complete new path', () => {
+    expect(looseOf(tighten, wrap)?.changes).toEqual([]);
+  });
+
+  it('remembers the pulls made before it', () => {
+    const pull: Step = { id: 'x', do: 'pull', rope: 'L', between: ['k1', 'k2'], at: 0.4, to };
+    const [first, second] = looseOf(tighten, pull, tighten)?.changes ?? [];
+    expect(first).toMatchObject({ pulls: [] });
+    expect(second).toMatchObject({ pulls: [{ rope: 'L' }] });
+  });
+
+  it('needs a loose end and an amount', () => {
+    expect(() => looseOf({ ...tighten, rope: 'L' })).toThrow(StepError);
+    expect(() => looseOf({ ...tighten, amount: -1 })).toThrow(StepError);
+  });
+});
