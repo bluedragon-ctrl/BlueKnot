@@ -9,6 +9,11 @@
   </head>
   <body>
     <main id="view" aria-label="3D view"></main>
+    <form id="controls" autocomplete="off">
+      <label for="thickness">Rope thickness</label>
+      <input id="thickness" type="range" min="4" max="16" value="6" data-unit="mm" disabled />
+      <output for="thickness"></output>
+    </form>
     <p id="status" role="status">Starting…</p>
     <script type="module" src="/src/app/main.ts"></script>
   </body>

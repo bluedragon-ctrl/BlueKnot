@@ -21,6 +21,23 @@ body {
   touch-action: none;
 }
 
+#controls {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 75%);
+}
+
+#controls output {
+  min-width: 3.5em;
+  font-variant-numeric: tabular-nums;
+}
+
 #status {
   position: fixed;
   left: 16px;
