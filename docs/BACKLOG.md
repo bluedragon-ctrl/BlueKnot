@@ -39,7 +39,7 @@ Order may change after each review.
 2. **Pull one strand of a doubled rope.** Take a single strand between two knots and open it away from its partner. A doubled rope is one band in the solver now, so a section has to be able to split into two strands that meet again at the knots. Needs ropes that push each other aside, from "blue ropes give way". Comes before saving, because it changes the tie format.
    - Decided: point at the strand to choose it, zooming in when the rope is thin. The strand lights up before it is taken.
    - Decided: knots do not pass rope from one strand to the other. Each strand has its own extra length between the knots, so pulling one leaves the other alone. Proposed: the same limit as a section has now, so it still goes taut.
-   - Open: how to take both strands, as now. Proposed: both by default, and one with a switch or a key.
+   - Decided: a "Single strand" switch next to "Mirror pulls", off at first, so both strands are pulled as now. Proposed: S as its shortcut, and mirroring pulls the matching strand on the other side.
    - Open: whether the loose red rope can be split. Proposed: not at first, as its strands have no second knot to meet at.
 3. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
 4. **Tune the feel.**
