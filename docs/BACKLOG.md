@@ -35,19 +35,24 @@ Rope off the surface, with gravity, only if still needed. Add a depth key only i
 
 Order may change after each review.
 
-1. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
-2. **Tune the feel.**
+1. **Single ropes.** Choose for each rope whether it is single or doubled. The tie format, solver and drawing already allow one strand, but there is no control for it and only doubled ropes are tested. Test knots, hooks and tightening with single ropes, and with single and doubled mixed.
+2. **Pull one strand of a doubled rope.** Take a single strand between two knots and open it away from its partner. A doubled rope is one band in the solver now, so a section has to be able to split into two strands that meet again at the knots. Needs ropes that push each other aside, from "blue ropes give way". Comes before saving, because it changes the tie format. Decide first:
+   - How to choose between one strand and both: a switch, a key, or pointing exactly at a strand.
+   - Whether the two strands share their slack, so that pulling one shortens the other.
+   - Whether the loose red rope can be split too, or only sections between knots.
+3. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
+4. **Tune the feel.**
    - Let rope slide through the held point. Now it stays at the same place along the rope, so pulling up or down goes taut early.
    - Round the sharp corner at the held point.
    - Try softer following near the limit. Adjust the starting slack.
    - Decide between Space, the right button and automatic turning at the edge.
    - Click a crossing to swap over and under afterwards.
    - Light the side facing the camera. The back of the object is dark while wrapping.
-3. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
-4. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
-5. **Save and load.** In the browser, plus export and import as a file.
-6. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
-7. **Feel review.** Decide: continue, tune more, or change the approach.
+5. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
+6. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
+7. **Save and load.** In the browser, plus export and import as a file.
+8. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
+9. **Feel review.** Decide: continue, tune more, or change the approach.
 
 ## Later
 
