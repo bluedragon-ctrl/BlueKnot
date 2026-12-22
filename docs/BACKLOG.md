@@ -6,11 +6,11 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.4.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.5.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. The controls are described in `ARCHITECTURE.md`, section 8.
 
-**Waiting for the user's feel test of 0.4.0.** Ask how it felt before starting the next item, and note the answers here.
+**Waiting for the user's feel test of 0.5.0.** Ask how it felt before starting the next item, and note the answers here.
 
-## Next: tune the feel (0.4.x)
+## Next: tune the feel (0.5.x)
 
 Order and content depend on the feel test. Likely points:
 
@@ -19,13 +19,14 @@ Order and content depend on the feel test. Likely points:
 - [ ] Try softer following near the limit. Adjust the starting slack.
 - [ ] Wraps laid partly over each other should slide side by side instead of riding on top.
 - [ ] Decide between Space, the right button and automatic turning at the edge for rotating while holding a rope.
+- [ ] Click a crossing to swap over and under afterwards.
 - [ ] Light the side facing the camera. The back of the object is dark while wrapping.
 
 ## After that
 
 Order may change after the feel test.
 
-1. **Hooked rope** (0.5.0). The wrapped rope hooks around a section and does the pulling. Its loose part follows softly, which needs the solver's live mode with gravity. Rope off the surface moves parallel to the screen. Add a depth key only if turning the view is not enough.
+1. **Hooked rope** (0.6.0). Passing under a section and back over it exists; now the wrapped rope hooks around a section and does the pulling. Its loose part follows softly, which needs the solver's live mode with gravity. Rope off the surface moves parallel to the screen. Add a depth key only if turning the view is not enough.
 2. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
 3. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
 4. **Save and load.** In the browser, plus export and import as a file.
@@ -34,7 +35,7 @@ Order may change after the feel test.
 
 ## Later
 
-- Wrapping that holds the ropes underneath, free choice of over and under, environment hooks
+- Wrapping that holds the ropes underneath, environment hooks
 - Block and plate, then globe and two joined globes
 - First tablet and touch test
 - Realistic rope: twist, fibres, better light
@@ -62,6 +63,7 @@ Order may change after the feel test.
 
 ## Done
 
+- 0.5.0: passing under ropes with Shift
 - 0.4.0: pulling and wrapping with the mouse
 - 0.3.0: solver for pulled sections, version shown in the corner
 - 0.2.0: two ropes with knots, adjustable thickness

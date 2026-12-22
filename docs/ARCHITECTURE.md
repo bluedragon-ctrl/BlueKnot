@@ -166,7 +166,9 @@ Current limits:
 - The held point stays at the same place along the rope, so rope does not slide through it.
 - There is no bend rule yet, so a pulled section has a sharp corner at the held point.
 
-**Wrapping** is geometric, in `src/solver/route.ts` and `stackRopes.ts`. The last 6 cm or so of a dragged rope swing freely. Rope further back stays where it was laid, as if it had full grip. Dragging back picks it up again. A wrapped rope lies on top of everything laid before it, including its own earlier turns, and is raised to rest on whatever is underneath. It does not hold or push other ropes.
+**Wrapping** is geometric, in `src/solver/route.ts` and `stackRopes.ts`. The last 6 cm or so of a dragged rope swing freely. Rope further back stays where it was laid, as if it had full grip. Dragging back picks it up again. A wrapped rope lies on top of everything laid before it, including its own earlier turns, except at crossings stored as `under`. Whichever rope is on top is raised to rest on what is underneath. Nothing passes under a knot: there the rope goes over, and the app says so. A wrapped rope does not hold or push other ropes.
+
+`src/solver/crossings.ts` follows the crossings during a drag. Each one gets the user's choice when it appears and keeps it. Until the other rope is actually crossed, the choice can still change.
 
 If settling reaches the step limit, the result says `settled: false` and the UI shows it.
 
@@ -230,7 +232,8 @@ Rules:
 - A knot goes after all nodes already on its ropes, as when tying from top to bottom.
 - `slack` on a knot is the extra rope, in centimetres, left in each section between it and the previous knot.
 - A direct pull names its rope, the two nodes around the section, and the place along it: `{ "do": "pull", "rope": "L", "between": ["k1", "k2"], "at": 0.5, "to": {...}, "mirror": true }`. A later pull on the same section replaces it. `mirror` adds the same pull on the opposite rope of the knots. The hooked form above, which names a node, is not implemented yet.
-- `loose: true` on `place` leaves the rope's end free. `{ "do": "wrap", "rope": "P", "path": [...] }` then lays the loose part. Its path starts after the last fixed point and replaces any earlier path.
+- `loose: true` on `place` leaves the rope's end free. `{ "do": "wrap", "rope": "P", "path": [...], "crossings": [...] }` then lays the loose part. Its path starts after the last fixed point and replaces any earlier path.
+- A wrap's crossings look like `{ "rope": "L", "at": 12.4, "under": true }`. `at` is the place along the path: 12.4 lies between its 12th and 13th place. Where the rope meets itself, `with` gives the place on the earlier part. When ropes shift later, the nearest crossing with the same rope applies.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
@@ -256,6 +259,7 @@ Further step kinds, added only when needed: `cross`, `tighten`, `unlock`, `attac
 | Left-drag on the yellow end | Wrap the loose rope |
 | Left-drag elsewhere, right-drag anywhere | Rotate |
 | Wheel | Zoom |
+| Shift while wrapping, or the "Go under" switch | Pass under the next rope instead of over it |
 | Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
 | Esc while holding a rope | Cancel |
 | M | Mirror pulls on or off |

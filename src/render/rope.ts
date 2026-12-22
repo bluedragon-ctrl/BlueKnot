@@ -10,6 +10,7 @@ const SIDES = 12;
 const FIXED_COLOUR = 0x2f4f8f;
 const LOOSE_COLOUR = 0xa63d2f;
 const GRAB_COLOUR = 0xffc247;
+const UNDER_COLOUR = 0x35c2a5;
 const TAUT_COLOUR = 0xff5a36;
 
 /** A stretch of rope that is, or can be, held by the user. */
@@ -18,6 +19,8 @@ export interface Highlight {
   readonly first: number;
   readonly last: number;
   readonly taut: boolean;
+  /** The rope goes under what it reaches next. */
+  readonly under: boolean;
 }
 
 /** Draws one rope from solver output. */
@@ -48,17 +51,26 @@ export function createRope(network: Network, line: RopeLine, part: ShapePart): T
 export function createHighlight(
   network: Network,
   line: RopeLine,
-  { first, last, taut }: Highlight,
+  { first, last, taut, under }: Highlight,
   part: ShapePart,
 ): THREE.Group {
   const group = new THREE.Group();
   const rope = network.ropes.get(line.rope) as RopeSpec;
   const material = new THREE.MeshStandardMaterial({
-    color: taut ? TAUT_COLOUR : GRAB_COLOUR,
+    color: taut ? TAUT_COLOUR : under ? UNDER_COLOUR : GRAB_COLOUR,
     roughness: 0.6,
   });
   const stretch = { ...line, points: line.points.slice(first * 3, (last + 1) * 3) };
   addStrands(group, rope, stretch, (rope.thickness / 2) * 1.12, part, material);
+  if (line.along && last === line.along.length - 1) {
+    // Covers the handle, which keeps its own colour underneath.
+    const handle = new THREE.Mesh(
+      new THREE.SphereGeometry(rope.thickness * 1.35, 24, 16),
+      material,
+    );
+    handle.position.fromArray(line.points, last * 3);
+    group.add(handle);
+  }
   return group;
 }
 

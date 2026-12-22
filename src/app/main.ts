@@ -11,8 +11,9 @@ const container = document.querySelector<HTMLElement>('#view');
 const status = document.querySelector<HTMLElement>('#status');
 const versionLabel = document.querySelector<HTMLElement>('#version');
 const mirror = document.querySelector<HTMLInputElement>('#mirror');
+const under = document.querySelector<HTMLInputElement>('#under');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
-if (!container || !status || !versionLabel || !mirror || !reset) {
+if (!container || !status || !versionLabel || !mirror || !under || !reset) {
   throw new Error('index.html is missing one of its elements');
 }
 
@@ -35,6 +36,8 @@ function describeDrag(message: DragMessage): string {
   const { taut, settled, wrap } = message.state;
   const parts = [
     wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
+    wrap?.blocked && 'No room under a knot, going over',
+    wrap && !wrap.blocked && (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
     taut && 'Taut: no more rope',
     !settled && 'The ropes did not come to rest',
     'Hold Space to rotate, Esc to cancel',
@@ -65,9 +68,11 @@ try {
   };
   connectDragging(created, tying, cylinder, {
     isMirrored: () => mirror.checked,
+    isUnder: () => under.checked,
     onMessage: showMessage,
   });
   mirror.disabled = false;
+  under.disabled = false;
   window.addEventListener('keydown', (event) => {
     if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey) {
       mirror.checked = !mirror.checked;

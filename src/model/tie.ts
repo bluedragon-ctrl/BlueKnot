@@ -66,7 +66,8 @@ export interface PullStep extends Pull {
 }
 
 /**
- * Lays the loose part of a rope along the surface, on top of everything laid before it.
+ * Lays the loose part of a rope along the surface. It passes over everything laid before it,
+ * except where a crossing says otherwise.
  * The path starts after the last fixed point and replaces the loose part's earlier path.
  */
 export interface WrapStep {
@@ -74,6 +75,24 @@ export interface WrapStep {
   readonly do: 'wrap';
   readonly rope: string;
   readonly path: readonly SurfacePosition[];
+  readonly crossings?: readonly Crossing[];
+}
+
+/**
+ * Where a wrapped rope meets another rope, or an earlier part of itself.
+ *
+ * Places along the wrapped rope count its path: 0 is the last fixed point, 1 the first place of
+ * the path, 1.5 halfway to the second. Ropes may shift a little later, so the nearest crossing
+ * with the same rope applies.
+ */
+export interface Crossing {
+  /** The rope that was there before. */
+  readonly rope: string;
+  readonly at: number;
+  /** Only where a rope meets itself: the place along its earlier part. */
+  readonly with?: number;
+  /** True when the wrapped rope passes underneath. */
+  readonly under: boolean;
 }
 
 /**

@@ -94,6 +94,31 @@ test('pulls, mirrors, cancels and resets', async ({ page }, testInfo) => {
   expect(errors).toEqual([]);
 });
 
+test('passes under a rope while Shift is held', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  await page.mouse.move(546, 290, { steps: 6 });
+  await expect(status).toContainText('Going over');
+  await page.keyboard.down('Shift');
+  await expect(status).toContainText('Going under');
+  await page.mouse.move(425, 290, { steps: 12 });
+  await page.keyboard.up('Shift');
+  await expect(status).toContainText('Going over');
+  await page.mouse.up();
+  await page.mouse.move(850, 200);
+
+  // The blue ropes are still visible where the red one passes. A rope on top would hide them.
+  const isBlue = async () => {
+    const row = await coloursAt(page, 462, 290, 26);
+    return row.filter(([red = 0, , blue = 0]) => blue - red > 30).length;
+  };
+  await expect.poll(isBlue, { timeout: 30_000 }).toBeGreaterThan(8);
+  await page.screenshot({ path: testInfo.outputPath('under.png') });
+  expect(errors).toEqual([]);
+});
+
 test('the right button rotates over a rope', async ({ page }, testInfo) => {
   await open(page, testInfo.project.metadata);
   const status = page.locator('#status');

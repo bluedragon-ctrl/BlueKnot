@@ -38,7 +38,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-#controls label:has(#mirror) {
+#controls label:has([type="checkbox"]) {
   display: flex;
   align-items: center;
   gap: 6px;

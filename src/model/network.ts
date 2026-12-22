@@ -1,5 +1,14 @@
 import type { SurfacePosition } from './geometry.ts';
-import type { KnotStep, PlaceStep, Pull, PullStep, RopeSpec, Tie, WrapStep } from './tie.ts';
+import type {
+  Crossing,
+  KnotStep,
+  PlaceStep,
+  Pull,
+  PullStep,
+  RopeSpec,
+  Tie,
+  WrapStep,
+} from './tie.ts';
 
 /** A point where something happens to one or more ropes. */
 export interface NetworkNode {
@@ -19,6 +28,8 @@ export interface Section {
   readonly slack: number;
   /** Set when the section ends in a loose end: the places it passes on its way there. */
   readonly route?: readonly SurfacePosition[];
+  /** Where a loose end passes over or under other ropes. */
+  readonly crossings?: readonly Crossing[];
 }
 
 export interface Network {
@@ -124,7 +135,11 @@ export function buildNetwork(tie: Tie): Network {
     const at = step.path.at(-1);
     if (!at) throw new StepError(step.id, 'a path needs at least one point');
     nodes.set(last.to, { ...(nodes.get(last.to) as NetworkNode), at });
-    sections[sections.length - 1] = { ...last, route: step.path.slice(0, -1) };
+    sections[sections.length - 1] = {
+      ...last,
+      route: step.path.slice(0, -1),
+      crossings: step.crossings ?? [],
+    };
   };
 
   for (const step of tie.steps) {

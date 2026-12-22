@@ -18,6 +18,8 @@ export type DragMessage =
 
 export interface DraggingOptions {
   readonly isMirrored: () => boolean;
+  /** Whether the user chose to go under without holding Shift. */
+  readonly isUnder: () => boolean;
   readonly onMessage: (message: DragMessage) => void;
 }
 
@@ -38,6 +40,7 @@ interface ActiveDrag {
   /** The view is being rotated while the rope waits. */
   turning: boolean;
   spaceHeld: boolean;
+  shiftHeld: boolean;
   /** The held place was turned out of sight. It waits until it is visible again. */
   hidden: boolean;
   frame: number;
@@ -49,7 +52,7 @@ export function connectDragging(
   view: View,
   tying: Tying,
   part: ShapePart,
-  { isMirrored, onMessage }: DraggingOptions,
+  { isMirrored, isUnder, onMessage }: DraggingOptions,
 ): void {
   const { element } = view;
   let active: ActiveDrag | undefined;
@@ -69,8 +72,9 @@ export function connectDragging(
       x: current.pointer.x + current.offset.x,
       y: current.pointer.y + current.offset.y,
     });
-    current.state = current.drag.moveTo(part.lookAt(eye, direction));
-    view.setHighlight(highlightOf(tying, current.target.grip, current.state.taut));
+    const under = current.shiftHeld || isUnder();
+    current.state = current.drag.moveTo(part.lookAt(eye, direction), under);
+    view.setHighlight(highlightOf(tying, current.target.grip, current.state));
     onMessage({ kind: 'moving', state: current.state });
   };
 
@@ -136,11 +140,12 @@ export function connectDragging(
       offset: { x: at.x - pointer.x, y: at.y - pointer.y },
       turning: false,
       spaceHeld: false,
+      shiftHeld: event.shiftKey,
       hidden: false,
       frame: 0,
       state: { taut: false, settled: true },
     };
-    view.setHighlight(highlightOf(tying, target.grip, false));
+    view.setHighlight(highlightOf(tying, target.grip, active.state));
     element.style.cursor = 'grabbing';
     onMessage({ kind: 'moving', state: active.state });
   };
@@ -164,6 +169,11 @@ export function connectDragging(
       view.turn(pointer.x - current.pointer.x, pointer.y - current.pointer.y);
     }
     current.pointer = pointer;
+    current.shiftHeld = event.shiftKey;
+    schedule(current);
+  };
+
+  const schedule = (current: ActiveDrag) => {
     // Several moves can arrive between two frames. Only the last one matters.
     if (!current.turning && !current.hidden && !current.frame) {
       current.frame = requestAnimationFrame(() => move(current));
@@ -175,7 +185,7 @@ export function connectDragging(
     const key = target && JSON.stringify(target.grip);
     if (key === hovered) return;
     hovered = key;
-    view.setHighlight(target ? highlightOf(tying, target.grip, false) : null);
+    view.setHighlight(target ? highlightOf(tying, target.grip) : null);
     element.style.cursor = target ? 'grab' : '';
   };
 
@@ -186,6 +196,10 @@ export function connectDragging(
       if (event.repeat) return;
       active.spaceHeld = event.type === 'keydown';
       setTurning(active, active.spaceHeld);
+    } else if (event.key === 'Shift') {
+      active.shiftHeld = event.type === 'keydown';
+      // Shows the change at once, without waiting for the mouse.
+      schedule(active);
     } else if (event.key === 'Escape' && event.type === 'keydown') {
       end(false);
     }
@@ -270,9 +284,12 @@ function pick(
   return best;
 }
 
-function highlightOf(tying: Tying, grip: Grip, taut: boolean): Highlight | null {
+function highlightOf(tying: Tying, grip: Grip, state?: DragState): Highlight | null {
   const found = findGrip(tying, grip);
-  return found && { rope: grip.rope, first: found.first, last: found.last, taut };
+  const { first, last } = found ?? { first: 0, last: 0 };
+  const taut = state?.taut ?? false;
+  const under = state?.wrap?.under ?? false;
+  return found && { rope: grip.rope, first, last, taut, under };
 }
 
 function locate(tying: Tying, grip: Grip, at: number): Vec3 {

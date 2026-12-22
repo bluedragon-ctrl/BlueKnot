@@ -48,7 +48,7 @@ If it does not feel good, we stop and choose between more tuning, a more geometr
 
 ## Stage 3: Wrapping and simple shapes
 
-- Wrap a rope around the object, with crossings over and under. A simple version, where new rope always goes on top, exists since 0.4.0
+- Wrap a rope around the object, with crossings over and under. A simple version exists since 0.5.0
 - Environment hooks, and objects hanging from them
 - Block and plate, which test sharp edges
 - Rebuild a tie on a different size and shape
