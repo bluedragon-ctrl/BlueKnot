@@ -150,6 +150,22 @@ The method is position-based (XPBD) with small fixed time steps. Rules applied t
 
 Locked nodes and sections are fixed. They still act as obstacles and attachment points, but are not simulated.
 
+### What exists so far
+
+Settle mode only, in `src/solver/settle.ts`. It repeats short rounds until nothing moves:
+
+1. Held points move towards their targets, but no further than their rope allows.
+2. The rest of each pulled section straightens towards the shortest path.
+3. Neighbouring ropes keep their stored left-to-right order.
+4. Everything is pushed out of the object.
+
+Current limits:
+
+- Nodes are fixed. Sliding knots, grip and tightness are not there yet.
+- Only pulled sections move. A pulled rope stops at its neighbour instead of pushing it aside.
+- The held point stays at the same place along the rope, so rope does not slide through it.
+- There is no bend rule yet, so a pulled section has a sharp corner at the held point.
+
 If settling reaches the step limit, the result says `settled: false` and the UI shows it.
 
 ### From dragging to a finished step

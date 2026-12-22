@@ -1,6 +1,6 @@
 # BlueKnot roadmap
 
-Each stage ends with something you can run and review. Later stages are less certain and will be adjusted by what we learn.
+The next concrete tasks are in `BACKLOG.md`. Each stage ends with something you can run and review. Later stages are less certain and will be adjusted by what we learn.
 
 ## Stage 0: Decisions
 
@@ -26,7 +26,7 @@ Question to answer: **does pulling a rope section open into a diamond feel good?
 Each increment is runnable and committed separately.
 
 1. ✅ **Two ropes on the cylinder.** Vertical ropes joined by knots, drawn from tie data. No movement yet.
-2. **Network solver.** Settles the ropes. Tested without a browser.
+2. ✅ **Network solver.** Settles pulled sections between fixed knots. Tested without a browser.
 3. **Direct pull.** Drag a section sideways with simple visuals. This is the earliest possible feel test, so tuning starts here.
 4. **Hooked rope.** A third rope hooks around a section and does the pulling. The loose part follows softly.
 5. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness.
@@ -87,7 +87,7 @@ Changing the pose while the rope is tied is not planned.
 | Risk | When we find out |
 |---|---|
 | Pulling does not feel good | Stage 2, increment 3 |
-| Visible jump on release | Stage 2, increment 3 |
+| Visible jump on release | Stage 2, increment 3. In solver tests it is far below 0.01 mm |
 | Rope slips or catches on edges | Stage 3 |
 | Too slow on a tablet | Stage 3 |
 | Realistic rope too heavy for tablets | Stage 5 |

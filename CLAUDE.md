@@ -1,6 +1,6 @@
 # BlueKnot
 
-Web app for simulating decorative rope tying around 3D objects. Read `docs/ARCHITECTURE.md` before changing the model, solver or tie format, and `docs/ROADMAP.md` for the current stage.
+Web app for simulating decorative rope tying around 3D objects. Start with `docs/BACKLOG.md`: it says where we are and what comes next. Read `docs/ARCHITECTURE.md` before changing the model, solver or tie format, and `docs/ROADMAP.md` for the bigger stages.
 
 ## Working with the user
 
@@ -8,6 +8,12 @@ Web app for simulating decorative rope tying around 3D objects. Read `docs/ARCHI
 - Work one roadmap stage at a time and stop for review where it says so.
 - If something works badly, say so plainly and propose alternatives. Do not hide it with special cases.
 - After each increment, say what to try and what to look for.
+
+## Backlog
+
+- Without another request, propose the item under "Next" in `docs/BACKLOG.md`.
+- Update the backlog in the same pull request as the work: tick or move finished items, correct "Where we are", and make the following item the new "Next" with enough detail to start from a fresh session.
+- Add new ideas, problems and open questions as they appear. Remove questions once answered.
 
 ## Commands
 
@@ -37,6 +43,18 @@ Before each commit, run `npm run check` and `npm test`.
 - Do not loosen a test tolerance to make a test pass without explaining why.
 - Units: centimetres, Y up. `u` on a cylinder is in turns, not radians.
 - Ask before adding a runtime dependency. The planned one is `three`.
+
+## Versions
+
+The app shows its version and commit code in the bottom right corner. `dev` means the local dev server.
+
+The version in `package.json` has three parts. Raise it once in every pull request that changes the app, with `npm version <part> --no-git-tag-version`:
+
+- **major**: stays 0 during the prototype. 1.0.0 is the first version the user calls ready. After that, for changes that break saved ties
+- **minor**: a new feature or prototype increment
+- **patch**: fixes and small improvements
+
+Changes to documents or tests alone do not need a new version.
 
 ## Git
 

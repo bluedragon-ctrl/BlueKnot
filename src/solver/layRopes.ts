@@ -2,11 +2,25 @@ import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
 import type { Network, NetworkNode, Section } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
+import { cross, length, subtract } from '../shapes/vector.ts';
 
-/** Centre line of one rope: x, y, z of each point in turn. */
+/** Centre line of one rope. */
 export interface RopeLine {
   readonly rope: string;
+  /** x, y, z of each point in turn. */
   readonly points: Float64Array;
+  readonly sections: readonly SectionLine[];
+}
+
+/** The part of a rope's line that belongs to one section. */
+export interface SectionLine {
+  readonly from: string;
+  readonly to: string;
+  /** Numbers of the first and last point. Neighbouring sections share a point. */
+  readonly first: number;
+  readonly last: number;
+  /** How much rope the section contains: its laid length plus slack. */
+  readonly length: number;
 }
 
 /** Distance between neighbouring rope points, in centimetres. */
@@ -19,28 +33,55 @@ const SPACING = 1;
  * shortest path on shapes where a straight line in surface coordinates is not the shortest.
  */
 export function layRopes(network: Network, part: ShapePart): RopeLine[] {
-  const lines = new Map<string, number[]>();
+  const directions = nodeDirections(network, part);
+  const lines = new Map<string, { points: number[]; sections: SectionLine[] }>();
   for (const section of network.sections) {
     const rope = network.ropes.get(section.rope) as RopeSpec;
-    const points = lines.get(section.rope) ?? [];
-    addSection(points, section, network, rope, part);
-    lines.set(section.rope, points);
+    const line = lines.get(section.rope) ?? { points: [], sections: [] };
+    lines.set(section.rope, line);
+
+    const first = Math.max(0, line.points.length / 3 - 1);
+    addSection(line.points, section, network, directions, rope, part);
+    const last = line.points.length / 3 - 1;
+    line.sections.push({
+      from: section.from,
+      to: section.to,
+      first,
+      last,
+      length: pathLength(line.points, first, last) + section.slack,
+    });
   }
-  return [...lines].map(([rope, points]) => ({ rope, points: Float64Array.from(points) }));
+  return [...lines].map(([rope, { points, sections }]) => ({
+    rope,
+    points: Float64Array.from(points),
+    sections,
+  }));
+}
+
+/** Length of a rope line between two of its points. */
+export function pathLength(points: ArrayLike<number>, first: number, last: number): number {
+  let total = 0;
+  for (let i = first * 3; i < last * 3; i += 3) {
+    const x = (points[i + 3] as number) - (points[i] as number);
+    const y = (points[i + 4] as number) - (points[i + 1] as number);
+    const z = (points[i + 5] as number) - (points[i + 2] as number);
+    total += Math.sqrt(x * x + y * y + z * z);
+  }
+  return total;
 }
 
 function addSection(
   points: number[],
   section: Section,
   network: Network,
+  directions: ReadonlyMap<string, Vec3>,
   rope: RopeSpec,
   part: ShapePart,
 ): void {
   const from = network.nodes.get(section.from) as NetworkNode;
   const to = network.nodes.get(section.to) as NetworkNode;
-  const direction = subtract(part.toPoint(to.at), part.toPoint(from.at));
-  const start = besideNode(from, direction, network, rope, part);
-  const end = besideNode(to, direction, network, rope, part);
+  const start = besideNode(from, directions.get(from.id) as Vec3, network, rope, part);
+  const end = besideNode(to, directions.get(to.id) as Vec3, network, rope, part);
 
   // Go the shorter way round, also across the place where u jumps from 1 to 0.
   const turn = end.u - start.u - Math.round(end.u - start.u);
@@ -61,6 +102,25 @@ function addSection(
       surface.z + normal.z * lift,
     );
   }
+}
+
+/**
+ * The way ropes run through each node, averaged over all sections that meet there.
+ * Every rope of a knot uses the same direction, so they line up side by side.
+ */
+function nodeDirections(network: Network, part: ShapePart): Map<string, Vec3> {
+  const directions = new Map<string, Vec3>();
+  const add = (node: string, d: Vec3) => {
+    const sum = directions.get(node) ?? { x: 0, y: 0, z: 0 };
+    directions.set(node, { x: sum.x + d.x, y: sum.y + d.y, z: sum.z + d.z });
+  };
+  for (const { from, to } of network.sections) {
+    const start = part.toPoint((network.nodes.get(from) as NetworkNode).at);
+    const end = part.toPoint((network.nodes.get(to) as NetworkNode).at);
+    add(from, subtract(end, start));
+    add(to, subtract(end, start));
+  }
+  return directions;
 }
 
 /** Ropes leave a knot side by side, so each one passes a little beside its centre. */
@@ -86,16 +146,4 @@ function besideNode(
     y: centre.y + right.y * scale,
     z: centre.z + right.z * scale,
   });
-}
-
-function subtract(a: Vec3, b: Vec3): Vec3 {
-  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
-}
-
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x };
-}
-
-function length(a: Vec3): number {
-  return Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
 }
