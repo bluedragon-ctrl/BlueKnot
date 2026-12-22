@@ -7,8 +7,14 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   reporter: 'list',
+  timeout: 90_000,
   // Uses the installed Chrome, both locally and on GitHub.
-  use: { baseURL: url, channel: 'chrome', viewport: { width: 1000, height: 700 } },
+  use: {
+    baseURL: url,
+    channel: 'chrome',
+    viewport: { width: 1000, height: 700 },
+    screenshot: 'only-on-failure',
+  },
   projects: [
     {
       name: 'webgpu',

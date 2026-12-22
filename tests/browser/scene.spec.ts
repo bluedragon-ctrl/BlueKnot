@@ -21,6 +21,7 @@ async function colourAt(page: Page, x: number, y: number): Promise<number[]> {
 test('draws the cylinder and rotates it', async ({ page }, testInfo) => {
   const { query, backend } = testInfo.project.metadata as { query: string; backend: string };
   const errors: string[] = [];
+  const started = Date.now();
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
@@ -31,11 +32,17 @@ test('draws the cylinder and rotates it', async ({ page }, testInfo) => {
 
   // The wooden cylinder is clearly redder than blue; the background is nearly grey.
   await expect
-    .poll(async () => {
-      const [red = 0, , blue = 0] = await colourAt(page, 500, 350);
-      return red - blue;
-    })
+    .poll(
+      async () => {
+        expect(errors).toEqual([]);
+        const [red = 0, , blue = 0] = await colourAt(page, 500, 350);
+        return red - blue;
+      },
+      // Drawing the first frame without a real GPU can be slow.
+      { timeout: 60_000 },
+    )
     .toBeGreaterThan(40);
+  console.log(`${backend}: first frame visible after ${Date.now() - started} ms`);
   const [red = 0, , blue = 0] = await colourAt(page, 60, 60);
   expect(Math.abs(red - blue)).toBeLessThan(30);
 
