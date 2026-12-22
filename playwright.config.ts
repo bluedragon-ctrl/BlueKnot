@@ -21,7 +21,13 @@ export default defineConfig({
       use: {
         launchOptions: {
           // A software graphics adapter, so results do not depend on the machine's GPU.
-          args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'],
+          // The last two make Chrome show WebGPU on machines without a GPU (Windows only).
+          args: [
+            '--enable-unsafe-webgpu',
+            '--use-webgpu-adapter=swiftshader',
+            '--ignore-gpu-blocklist',
+            '--use-angle=swiftshader',
+          ],
         },
       },
       metadata: { query: '', backend: 'WebGPU' },
