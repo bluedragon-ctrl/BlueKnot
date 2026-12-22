@@ -1,4 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
+import packageJson from '../../package.json' with { type: 'json' };
+
+test('shows the version and build', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('#version')).toHaveText(/^v\d+\.\d+\.\d+ · [0-9a-f]{7,}$/);
+  await expect(page.locator('#version')).toContainText(`v${packageJson.version} `);
+});
 
 /** Reads a row of colours from the visible page, each as [red, green, blue]. */
 async function coloursAt(page: Page, x: number, y: number, width: number): Promise<number[][]> {

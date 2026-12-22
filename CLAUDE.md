@@ -38,6 +38,18 @@ Before each commit, run `npm run check` and `npm test`.
 - Units: centimetres, Y up. `u` on a cylinder is in turns, not radians.
 - Ask before adding a runtime dependency. The planned one is `three`.
 
+## Versions
+
+The app shows its version and commit code in the bottom right corner. `dev` means the local dev server.
+
+The version in `package.json` has three parts. Raise it once in every pull request that changes the app, with `npm version <part> --no-git-tag-version`:
+
+- **major**: stays 0 during the prototype. 1.0.0 is the first version the user calls ready. After that, for changes that break saved ties
+- **minor**: a new feature or prototype increment
+- **patch**: fixes and small improvements
+
+Changes to documents or tests alone do not need a new version.
+
 ## Git
 
 - Small commits, one runnable increment each.

@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import { buildNetwork } from '../model/network.ts';
 import { createStartingTie, startingTie } from '../model/startingTie.ts';
 import { ROPE_THICKNESS, type Tie } from '../model/tie.ts';
@@ -8,7 +9,13 @@ import { connectSlider } from '../ui/slider.ts';
 
 const container = document.querySelector<HTMLElement>('#view');
 const status = document.querySelector<HTMLElement>('#status');
-if (!container || !status) throw new Error('index.html is missing #view or #status');
+const versionLabel = document.querySelector<HTMLElement>('#version');
+if (!container || !status || !versionLabel) {
+  throw new Error('index.html is missing #view, #status or #version');
+}
+
+// Set first, so it is visible even when the 3D view fails to start.
+versionLabel.textContent = `v${version} · ${__BUILD__}`;
 
 // Add ?renderer=webgl to the address to test the fallback.
 const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'webgl';
