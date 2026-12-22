@@ -1,0 +1,42 @@
+# BlueKnot
+
+Web app for simulating decorative rope tying around 3D objects. Read `docs/ARCHITECTURE.md` before changing the model, solver or tie format, and `docs/ROADMAP.md` for the current stage.
+
+## Working with the user
+
+- The user has a technical and design background and does not edit the code. Discuss architecture and behaviour in plain language.
+- Work one roadmap stage at a time and stop for review where it says so.
+- If something works badly, say so plainly and propose alternatives. Do not hide it with special cases.
+- After each increment, say what to try and what to look for.
+
+## Commands
+
+Not available until Stage 1 (project setup). Planned:
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the app locally |
+| `npm test` | Shape, model and solver tests, no browser |
+| `npm run test:browser` | Playwright browser tests |
+| `npm run check` | Type check, lint and format check |
+| `npm run build` | Production build |
+
+Before each commit, run `npm run check` and `npm test`.
+
+## Rules for the code
+
+- `src/model`, `src/shapes` and `src/solver` must not use the DOM, Three.js, `src/render` or `src/ui`.
+- Rendering only reads solver output. It never changes rope positions.
+- The solver uses fixed time steps, with no random numbers, clock time, or `Math.sin`/`Math.cos` style functions inside steps.
+- Over/under order comes from crossing data, never from positions.
+- Ties store user decisions and surface positions, never calculated 3D points.
+- Changes to the tie format need a version update once files have been saved by users.
+- Solver bugs get a failing test first, then a fix.
+- Do not loosen a test tolerance to make a test pass without explaining why.
+- Units: centimetres, Y up. `u` on a cylinder is in turns, not radians.
+- Ask before adding a runtime dependency. The planned one is `three`.
+
+## Git
+
+- Small commits, one runnable increment each.
+- Work on a branch and open a pull request. `main` is published to GitHub Pages from Stage 1 on.
