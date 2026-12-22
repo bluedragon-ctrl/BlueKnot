@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../model/geometry.ts';
 import { buildNetwork } from '../model/network.ts';
 import { createStartingTie } from '../model/startingTie.ts';
-import { ROPE_THICKNESS } from '../model/tie.ts';
+import { type Pull, ROPE_THICKNESS } from '../model/tie.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { layRopes, pathLength, type RopeLine } from './layRopes.ts';
-import { type Pull, settle } from './settle.ts';
+import { settle } from './settle.ts';
 
 const RADIUS = 15;
 const cylinder = createCylinder(RADIUS, 80);

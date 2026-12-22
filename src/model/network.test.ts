@@ -25,6 +25,40 @@ it('survives saving and loading as JSON', () => {
   expect(buildNetwork(JSON.parse(JSON.stringify(startingTie)))).toEqual(buildNetwork(startingTie));
 });
 
+describe('pulls', () => {
+  const to = { part: 'body', u: 0.9, v: 0.6 };
+  const pull: Step = { id: 'x', do: 'pull', rope: 'L', between: ['k1', 'k2'], at: 0.4, to };
+  const pullsOf = (...steps: Step[]) =>
+    buildNetwork(withSteps(...startingTie.steps, ...steps)).pulls;
+
+  it('keeps the last pull on a section', () => {
+    const again = { ...pull, id: 'y', at: 0.5 };
+    expect(pullsOf(pull, again).map((p) => p.at)).toEqual([0.5]);
+  });
+
+  it('mirrors to the opposite rope', () => {
+    const [own, other] = pullsOf({ ...pull, mirror: true });
+    expect(own).toMatchObject({ rope: 'L', to });
+    expect(other).toMatchObject({ rope: 'R', between: ['k1', 'k2'], at: 0.4 });
+    expect(other?.to.u).toBeCloseTo(0.1, 10);
+    expect(other?.to.v).toBe(0.6);
+  });
+});
+
+it('replaces the path of a loose end with each wrap', () => {
+  const places = [0.2, 0.3, 0.4].map((u) => ({ part: 'body', u, v: 0.7 }));
+  const { nodes, sections } = buildNetwork(
+    withSteps(
+      ...startingTie.steps,
+      { id: 'x', do: 'wrap', rope: 'P', path: places.slice(0, 1) },
+      { id: 'y', do: 'wrap', rope: 'P', path: places },
+    ),
+  );
+  const last = sections.at(-1);
+  expect(last?.route).toEqual(places.slice(0, 2));
+  expect(nodes.get(last?.to ?? '')).toMatchObject({ kind: 'end', at: places[2] });
+});
+
 describe('refuses impossible steps and names the step', () => {
   it.each<[string, Step[], string]>([
     ['unknown rope', [{ id: 'x', do: 'place', rope: 'Z', path: [at, at] }], 'unknown rope "Z"'],
@@ -41,6 +75,12 @@ describe('refuses impossible steps and names the step', () => {
       'negative slack',
       [placeL, placeR, { id: 'x', do: 'knot', node: 'k', ropes: ['L', 'R'], at, slack: -1 }],
       'negative',
+    ],
+    ['wrap without a loose end', [placeL, { id: 'x', do: 'wrap', rope: 'L', path: [at] }], 'loose'],
+    [
+      'pull on a missing section',
+      [placeL, { id: 'x', do: 'pull', rope: 'L', between: ['k1', 'k2'], at: 0.5, to: at }],
+      'no section',
     ],
   ])('%s', (_, steps, message) => {
     const build = () => buildNetwork(withSteps(...steps));

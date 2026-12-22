@@ -24,7 +24,7 @@ export interface RopeSpec {
   readonly length: number;
 }
 
-export type Step = PlaceStep | KnotStep;
+export type Step = PlaceStep | KnotStep | PullStep | WrapStep;
 
 /** Lays a rope on the object, held at both ends. */
 export interface PlaceStep {
@@ -32,6 +32,8 @@ export interface PlaceStep {
   readonly do: 'place';
   readonly rope: string;
   readonly path: readonly SurfacePosition[];
+  /** True when only the start is held, so the other end can be wrapped around the object. */
+  readonly loose?: boolean;
 }
 
 /** Joins ropes. The knot goes after all nodes already on those ropes, as when tying downwards. */
@@ -44,6 +46,34 @@ export interface KnotStep {
   readonly at: SurfacePosition;
   /** Extra rope, in centimetres, left in each section above this knot. */
   readonly slack?: number;
+}
+
+/** Moves one point of a section towards a place on the surface. */
+export interface Pull {
+  readonly rope: string;
+  readonly between: readonly [from: string, to: string];
+  /** Where the section is held: 0 at its first node, 1 at its last. */
+  readonly at: number;
+  readonly to: SurfacePosition;
+}
+
+/** Pulls a section. A later pull on the same section replaces this one. */
+export interface PullStep extends Pull {
+  readonly id: string;
+  readonly do: 'pull';
+  /** Also pulls the matching rope on the other side of the knots. */
+  readonly mirror?: boolean;
+}
+
+/**
+ * Lays the loose part of a rope along the surface, on top of everything laid before it.
+ * The path starts after the last fixed point and replaces the loose part's earlier path.
+ */
+export interface WrapStep {
+  readonly id: string;
+  readonly do: 'wrap';
+  readonly rope: string;
+  readonly path: readonly SurfacePosition[];
 }
 
 /**

@@ -3,6 +3,7 @@ import type { Network, NetworkNode, Section } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
+import { between, distanceBetween } from './route.ts';
 
 /** Centre line of one rope. */
 export interface RopeLine {
@@ -19,7 +20,7 @@ export interface SectionLine {
   /** Numbers of the first and last point. Neighbouring sections share a point. */
   readonly first: number;
   readonly last: number;
-  /** How much rope the section contains: its laid length plus slack. */
+  /** How much rope the section contains: its laid length plus slack. Loose ends are extra. */
   readonly length: number;
 }
 
@@ -83,17 +84,26 @@ function addSection(
   const start = besideNode(from, directions.get(from.id) as Vec3, network, rope, part);
   const end = besideNode(to, directions.get(to.id) as Vec3, network, rope, part);
 
-  // Go the shorter way round, also across the place where u jumps from 1 to 0.
-  const turn = end.u - start.u - Math.round(end.u - start.u);
-  const rise = end.v - start.v;
-  const count = Math.max(
-    1,
-    Math.round(length(subtract(part.toPoint(end), part.toPoint(start))) / SPACING),
-  );
-  // Neighbouring sections share a point, so only the first one adds its start.
+  // Wrapped rope has to bend over other ropes, so thin rope needs closer points.
+  const spacing = section.route ? Math.min(SPACING, rope.thickness) : SPACING;
+  const stops = [start, ...(section.route ?? []), end];
+  stops.slice(1).forEach((stop, i) => {
+    addStraight(points, stops[i] as SurfacePosition, stop, spacing, rope, part);
+  });
+}
+
+function addStraight(
+  points: number[],
+  start: SurfacePosition,
+  end: SurfacePosition,
+  spacing: number,
+  rope: RopeSpec,
+  part: ShapePart,
+): void {
+  const count = Math.max(1, Math.round(distanceBetween(part, start, end) / spacing));
+  // Neighbouring stretches share a point, so only the first one adds its start.
   for (let i = points.length === 0 ? 0 : 1; i <= count; i++) {
-    const t = i / count;
-    const surface = part.toPoint({ part: part.name, u: start.u + turn * t, v: start.v + rise * t });
+    const surface = part.toPoint(between(start, end, i / count));
     const normal = part.normal(surface);
     const lift = rope.thickness / 2;
     points.push(

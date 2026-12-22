@@ -9,4 +9,9 @@ export interface ShapePart {
   normal(point: Vec3): Vec3;
   toPoint(position: SurfacePosition): Vec3;
   toSurface(point: Vec3): SurfacePosition;
+  /**
+   * Where a line of sight meets the surface. When it misses, the nearest place on the visible
+   * edge, so that something dragged past the edge stays there.
+   */
+  lookAt(eye: Vec3, direction: Vec3): SurfacePosition;
 }

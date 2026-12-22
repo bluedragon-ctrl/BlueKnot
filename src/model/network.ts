@@ -1,10 +1,10 @@
 import type { SurfacePosition } from './geometry.ts';
-import type { KnotStep, PlaceStep, RopeSpec, Tie } from './tie.ts';
+import type { KnotStep, PlaceStep, Pull, PullStep, RopeSpec, Tie, WrapStep } from './tie.ts';
 
 /** A point where something happens to one or more ropes. */
 export interface NetworkNode {
   readonly id: string;
-  readonly kind: 'anchor' | 'knot';
+  readonly kind: 'anchor' | 'knot' | 'end';
   readonly at: SurfacePosition;
   /** Ropes meeting here, from left to right. */
   readonly ropes: readonly string[];
@@ -17,6 +17,8 @@ export interface Section {
   readonly to: string;
   /** Extra rope beyond the shortest path, in centimetres. */
   readonly slack: number;
+  /** Set when the section ends in a loose end: the places it passes on its way there. */
+  readonly route?: readonly SurfacePosition[];
 }
 
 export interface Network {
@@ -24,6 +26,8 @@ export interface Network {
   readonly nodes: ReadonlyMap<string, NetworkNode>;
   /** In order along each rope. */
   readonly sections: readonly Section[];
+  /** At most one for each section, with mirrored pulls written out. */
+  readonly pulls: readonly Pull[];
 }
 
 /** A step that cannot be carried out. The tie is valid up to the step before it. */
@@ -42,6 +46,7 @@ export function buildNetwork(tie: Tie): Network {
   const ropes = new Map(tie.ropes.map((rope) => [rope.id, rope]));
   const nodes = new Map<string, NetworkNode>();
   const sectionsByRope = new Map<string, Section[]>();
+  const pulls = new Map<string, Pull>();
 
   const addNode = (stepId: string, node: NetworkNode) => {
     if (nodes.has(node.id)) throw new StepError(stepId, `node "${node.id}" already exists`);
@@ -57,12 +62,16 @@ export function buildNetwork(tie: Tie): Network {
 
     const ids = step.path.map((at, i) => {
       const id = `${step.id}.${i}`;
-      addNode(step.id, { id, kind: 'anchor', at, ropes: [step.rope] });
+      const kind = step.loose && i === step.path.length - 1 ? 'end' : 'anchor';
+      addNode(step.id, { id, kind, at, ropes: [step.rope] });
       return id;
     });
     sectionsByRope.set(
       step.rope,
-      ids.slice(1).map((to, i) => ({ rope: step.rope, from: ids[i] as string, to, slack: 0 })),
+      ids.slice(1).map((to, i) => {
+        const section = { rope: step.rope, from: ids[i] as string, to, slack: 0 };
+        return nodes.get(to)?.kind === 'end' ? { ...section, route: [] } : section;
+      }),
     );
   };
 
@@ -74,6 +83,11 @@ export function buildNetwork(tie: Tie): Network {
     if (!(slack >= 0)) throw new StepError(step.id, 'slack cannot be negative');
     for (const rope of step.ropes) {
       if (!sectionsByRope.has(rope)) throw new StepError(step.id, `rope "${rope}" is not placed`);
+      const last = sectionsByRope.get(rope)?.at(-1) as Section;
+      if (last.route) throw new StepError(step.id, `rope "${rope}" has a loose end`);
+      if (pulls.has(sectionKey(last))) {
+        throw new StepError(step.id, `the last section of rope "${rope}" is already pulled`);
+      }
     }
     addNode(step.id, { id: step.node, kind: 'knot', at: step.at, ropes: step.ropes });
     for (const rope of step.ropes) {
@@ -83,9 +97,63 @@ export function buildNetwork(tie: Tie): Network {
     }
   };
 
+  const pull = (step: PullStep) => {
+    const { rope, between, at, to } = step;
+    const own = { rope, between, at, to };
+    const all = step.mirror ? [own, mirrored(step, nodes)] : [own];
+    for (const one of all) {
+      const [from, end] = one.between;
+      const exists = sectionsByRope.get(one.rope)?.some((s) => s.from === from && s.to === end);
+      if (!exists) {
+        throw new StepError(
+          step.id,
+          `rope "${one.rope}" has no section between "${from}" and "${end}"`,
+        );
+      }
+      if (!(at >= 0 && at <= 1)) throw new StepError(step.id, 'a pull must be between 0 and 1');
+      pulls.set(sectionKey({ rope: one.rope, from, to: end }), one);
+    }
+  };
+
+  const wrap = (step: WrapStep) => {
+    const sections = sectionsByRope.get(step.rope);
+    const last = sections?.at(-1);
+    if (!sections || !last?.route) {
+      throw new StepError(step.id, `rope "${step.rope}" has no loose end`);
+    }
+    const at = step.path.at(-1);
+    if (!at) throw new StepError(step.id, 'a path needs at least one point');
+    nodes.set(last.to, { ...(nodes.get(last.to) as NetworkNode), at });
+    sections[sections.length - 1] = { ...last, route: step.path.slice(0, -1) };
+  };
+
   for (const step of tie.steps) {
     if (step.do === 'place') place(step);
-    else knot(step);
+    else if (step.do === 'knot') knot(step);
+    else if (step.do === 'pull') pull(step);
+    else wrap(step);
   }
-  return { ropes, nodes, sections: [...sectionsByRope.values()].flat() };
+  return {
+    ropes,
+    nodes,
+    sections: [...sectionsByRope.values()].flat(),
+    pulls: [...pulls.values()],
+  };
+}
+
+function sectionKey({ rope, from, to }: Pick<Section, 'rope' | 'from' | 'to'>): string {
+  return JSON.stringify([rope, from, to]);
+}
+
+/** The same pull on the rope opposite in the knots, reflected in the line between them. */
+function mirrored(step: PullStep, nodes: ReadonlyMap<string, NetworkNode>): Pull {
+  const [from, to] = step.between.map((id) => nodes.get(id));
+  const index = from?.ropes.indexOf(step.rope) ?? -1;
+  const rope = from?.ropes[from.ropes.length - 1 - index];
+  if (!from || !to || index < 0 || !rope || rope === step.rope) {
+    throw new StepError(step.id, `rope "${step.rope}" has no opposite rope to mirror to`);
+  }
+  const across = to.at.u - from.at.u - Math.round(to.at.u - from.at.u);
+  const u = 2 * (from.at.u + across * step.at) - step.to.u;
+  return { rope, between: step.between, at: step.at, to: { ...step.to, u: u - Math.floor(u) } };
 }

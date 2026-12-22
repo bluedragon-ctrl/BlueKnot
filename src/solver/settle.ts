@@ -1,18 +1,9 @@
-import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
+import type { Vec3 } from '../model/geometry.ts';
 import type { Network } from '../model/network.ts';
-import { type RopeSpec, ropeWidth } from '../model/tie.ts';
+import { type Pull, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length } from '../shapes/vector.ts';
 import { pathLength, type RopeLine, type SectionLine } from './layRopes.ts';
-
-/** Moves one point of a section towards a place on the surface. */
-export interface Pull {
-  readonly rope: string;
-  readonly between: readonly [from: string, to: string];
-  /** Where the section is held: 0 at its first node, 1 at its last. */
-  readonly at: number;
-  readonly to: SurfacePosition;
-}
 
 export interface SettleResult {
   readonly lines: RopeLine[];

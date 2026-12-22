@@ -23,7 +23,7 @@ export function createCylinder(radius: number, height: number): Cylinder {
   const name = 'body';
   const halfHeight = height / 2;
 
-  return {
+  const cylinder: Cylinder = {
     kind: 'cylinder',
     name,
     radius,
@@ -78,5 +78,22 @@ export function createCylinder(radius: number, height: number): Cylinder {
         v: Math.min(Math.max(v, 0), 1),
       };
     },
+
+    lookAt(eye, direction) {
+      // Seen from above, the side is a circle. Lines above or below it end up at the rim.
+      const a = direction.x * direction.x + direction.z * direction.z;
+      if (a === 0) return cylinder.toSurface(eye);
+      const nearest = -(eye.x * direction.x + eye.z * direction.z) / a;
+      const x = eye.x + direction.x * nearest;
+      const z = eye.z + direction.z * nearest;
+      const inside = radius * radius - x * x - z * z;
+      const t = nearest - Math.sqrt(Math.max(inside, 0) / a);
+      return cylinder.toSurface({
+        x: eye.x + direction.x * t,
+        y: eye.y + direction.y * t,
+        z: eye.z + direction.z * t,
+      });
+    },
   };
+  return cylinder;
 }
