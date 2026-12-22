@@ -1,0 +1,246 @@
+# BlueKnot architecture
+
+Status: approved. See `docs/ROADMAP.md` for what is implemented.
+
+BlueKnot simulates decorative rope tying around 3D objects. The user wraps, hooks and knots a rope with semi-automatic help. Visual plausibility and stability matter more than physical accuracy.
+
+## 1. Principles
+
+1. **The tie is the truth.** A tie is an ordered list of steps. The rope on screen is always a result computed from those steps.
+2. **The solver knows nothing about the screen.** It runs in Node without a browser, and gives the same result for the same input.
+3. **Crossings are data.** Which rope is on top is stored, never guessed from positions.
+4. **Limits are visible.** If the solver cannot settle, or a section runs out of rope, the app says so. No hidden special cases.
+
+## 2. Technology
+
+| Part | Choice |
+|---|---|
+| Language and build | TypeScript (strict), Vite |
+| 3D | Three.js with `WebGPURenderer`, falling back to WebGL 2 |
+| UI | Plain TypeScript and HTML |
+| Solver | Our own, TypeScript, on the CPU |
+| Tests | Vitest in Node, a few Playwright browser tests |
+| Lint and format | Biome |
+| Tools runtime | Node 26 LTS |
+| Hosting | GitHub Pages, static files only |
+
+Exact versions are pinned in `package.json`.
+
+What would make us change a choice:
+
+| Signal | Change |
+|---|---|
+| Pulling still feels stiff or jittery after tuning | More geometric approach, less simulation |
+| Loose rope needs full collision with itself | Try Rapier for the loose rope only |
+| Solver too slow | Move it to a Web Worker, then to WebAssembly |
+| Renderer bugs block us | Switch to `WebGLRenderer`, before custom shaders exist |
+| UI grows into lessons and libraries | Add Svelte or React |
+
+GitHub Pages does not let us set HTTP headers, so multi-threaded WebAssembly would need another host. An ordinary Web Worker works.
+
+## 3. Modules
+
+```
+src/
+  model/    tie, steps, ropes, nodes, sections, crossings
+  shapes/   cylinder, later block, plate, globe, ...
+  solver/   rope points, constraints, live and settle modes
+  app/      commands, undo, save/load, connects everything
+  render/   Three.js scene, rope drawing, picking
+  ui/       buttons, sliders, messages
+```
+
+| Module | May use |
+|---|---|
+| `model` | nothing |
+| `shapes` | `model` |
+| `solver` | `model`, `shapes` |
+| `render` | `model`, `shapes`, solver output (read-only), and commands from `app` |
+| `ui` | `model`, and commands from `app` |
+| `app` | everything |
+
+`model`, `shapes` and `solver` are compiled without browser types, and a lint rule blocks imports of Three.js, `render`, `ui` and `app`. `npm run check` fails if either is broken.
+
+Data flows one way:
+
+```
+mouse/touch -> ui/render -> command -> app -> model + solver -> snapshot -> render
+```
+
+The renderer reads snapshots of rope positions. It never writes positions back.
+
+## 4. Shapes
+
+Units are centimetres. Y is up.
+
+A shape has one or more named **parts**. A cylinder has one part, `body`. A mannequin would have `torso`, `upperArmLeft` and so on. Each part answers:
+
+- how far a point is from the surface (negative means inside)
+- which direction is outward
+- how to convert between a 3D point and a surface position
+
+A surface position is a part name plus two numbers:
+
+```json
+{ "part": "body", "u": 0.25, "v": 0.6 }
+```
+
+On the cylinder, `u` is the position around it in turns (0 to 1, starting at the front and going right) and `v` is the height (0 bottom, 1 top). No 3D coordinates are stored in a tie, so the same tie can be rebuilt on a different size, a similar shape, or a mannequin in another pose.
+
+The cylinder, block, plate and globes use exact formulas. The torso is the first shape expected to need a precomputed distance field. It will answer the same questions, so the solver does not change.
+
+Objects do not move while tying. They may float or hang from fixed **hooks** in the environment. A hook has a name and a position.
+
+## 5. Rope network
+
+The settled rope is a network, because one pull moves several connected sections.
+
+**Rope:** name, thickness, number of strands (1 or 2) and total length. A doubled rope is simulated as one band and drawn as two strands.
+
+**Node:** a point where something happens.
+
+| Kind | Meaning |
+|---|---|
+| `end` | Free end of a rope |
+| `anchor` | Rope held at a surface position or environment hook |
+| `knot` | Two or more ropes joined |
+| `hitch` | One rope hooked around a section of another |
+| `crossing` | One rope passes over another without being joined |
+
+**Section:** the rope between two neighbouring nodes. It stores its rope length, tightness and lock state.
+
+**Crossing data**, also used by hitches:
+
+```json
+{ "over": "ropeP", "under": "ropeL", "hold": "slide" }
+```
+
+`hold` is `slide` or `locked`. The solver keeps the stored order by offsetting the ropes along the surface normal. A crossing can only be changed by a step.
+
+### Length, slack and tightness
+
+- **Length** is how much rope a section contains.
+- **Slack** is length minus the snug path between its nodes. It is calculated, not stored.
+- **Tightness** (0 to 1) is a user setting for how much slack is drawn out when the section settles. Drawn-out rope returns to the free end when the nodes allow it, otherwise it stays as slack.
+
+Opening a diamond uses up slack. For example, pulling the middle of a 20 cm section 5 cm sideways on a flat surface needs about 22.4 cm, or 12% more. When slack runs out, the pull stops and the section is marked as taut. The rope never stretches invisibly.
+
+Simplification: a settled section with slack is still drawn as a snug path. Its slack is shown in the UI, not as sagging rope.
+
+## 6. Solver
+
+There is one solver with two modes. Both use the same rope points, so the rope does not have to be converted from one system to another.
+
+| | Live | Settle |
+|---|---|---|
+| Used for | The part being handled | The network after a change |
+| Gravity | Yes | No |
+| Damping | Light | Heavy |
+| Ends when | The user lets go | Movement is below a limit, or a step limit is reached |
+
+The method is position-based (XPBD) with small fixed time steps. Rules applied to the points:
+
+1. **Length:** sections do not stretch beyond their length.
+2. **Surface:** points are pushed out of the object, never pulled in. Rope therefore spans hollows on its own.
+3. **Bend:** avoids sharp kinks.
+4. **Snug:** in settle mode, sections shorten towards the snug path.
+5. **Node:** sections that share a node share its position, so pulls spread through the network.
+6. **Crossing:** keeps the stored over/under order.
+7. **Grip:** a node holds its place on the surface until pulled past a limit, then slides. Without this, a loop on a globe would slip off. Grip applies to nodes only, so sections can still settle.
+
+Locked nodes and sections are fixed. They still act as obstacles and attachment points, but are not simulated.
+
+If settling reaches the step limit, the result says `settled: false` and the UI shows it.
+
+### From dragging to a finished step
+
+While dragging, the user sees the live result. On release, the app stores only the final target, not the mouse movement. The network is then settled from its state before the drag.
+
+This keeps replay independent of how the user moved the mouse. The risk is a visible jump on release, if the two results differ. We will measure this in the prototype. A short animation may smooth a small difference, but a large one is a solver problem to fix.
+
+### Repeatability
+
+- Fixed time step and fixed number of iterations.
+- No random numbers or clock time in the solver.
+- 64-bit numbers for solver state.
+- No `Math.sin`, `Math.cos` or similar inside solver steps, because browsers may give slightly different results. Shapes may use them when converting surface positions, before the solver starts.
+
+Results must be identical for repeated runs on the same setup. Between browsers, a small tolerance is allowed.
+
+## 7. Tie format
+
+A tie is saved as JSON. This example shows the first prototype, shortened to one opened section:
+
+```json
+{
+  "format": "blueknot-tie",
+  "version": 1,
+  "shape": { "kind": "cylinder", "radius": 15, "height": 80 },
+  "hooks": [],
+  "ropes": [
+    { "id": "L", "strands": 2, "thickness": 0.6, "length": 200 },
+    { "id": "R", "strands": 2, "thickness": 0.6, "length": 200 },
+    { "id": "P", "strands": 2, "thickness": 0.6, "length": 150 }
+  ],
+  "steps": [
+    { "id": "s1", "do": "place", "rope": "L", "path": [
+      { "part": "body", "u": 0.24, "v": 0.95 },
+      { "part": "body", "u": 0.24, "v": 0.05 } ] },
+    { "id": "s2", "do": "place", "rope": "R", "path": [
+      { "part": "body", "u": 0.26, "v": 0.95 },
+      { "part": "body", "u": 0.26, "v": 0.05 } ] },
+    { "id": "s3", "do": "knot", "node": "k1", "ropes": ["L", "R"],
+      "at": { "part": "body", "u": 0.25, "v": 0.7 } },
+    { "id": "s4", "do": "knot", "node": "k2", "ropes": ["L", "R"],
+      "at": { "part": "body", "u": 0.25, "v": 0.45 }, "slack": 4 },
+    { "id": "s5", "do": "hitch", "node": "h1", "rope": "P",
+      "around": { "rope": "L", "between": ["k1", "k2"], "at": 0.5 },
+      "over": "P" },
+    { "id": "s6", "do": "pull", "node": "h1",
+      "to": { "part": "body", "u": 0.2, "v": 0.575 } },
+    { "id": "s7", "do": "lock", "nodes": ["h1"] }
+  ]
+}
+```
+
+Rules:
+
+- A section is named by its rope and the two nodes around it. Adding a node splits the section, and later steps use the new nodes.
+- `slack` on a knot is the extra rope, in centimetres, left in each section between it and the previous knot.
+- `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
+- Steps contain what the user decided, never calculated rope positions.
+- `version` allows old files to be converted later.
+
+Further step kinds, added only when needed: `wrap`, `cross`, `tighten`, `unlock`, `attachToHook`.
+
+**Undo** removes the last step and restores the solver state saved after the step before it. **Replay** rebuilds from an empty scene. Both must give the same result, and a test checks this.
+
+**Rebuilding on another shape** runs the same steps with different surface geometry. A step can fail, for example if a section is too short. The rebuild then stops at that step and reports it.
+
+## 8. Rendering
+
+- A smooth curve is drawn through the rope points, with a tube around it.
+- For doubled rope, two tubes are offset sideways from the band's centre. On the surface, "sideways" comes from the surface normal. For loose rope, the direction is carried along the curve to avoid sudden twists.
+- Knots are ready-made models or simple shapes placed at nodes. Their inner rope path is not simulated.
+- The prototype uses built-in materials only. Realistic fibres come later, with quality levels for weaker devices.
+
+Input uses pointer events, so mouse, pen and touch share one path. Hover must never be the only way to discover an action.
+
+## 9. Testing
+
+| Level | Checks |
+|---|---|
+| Shapes | Distances, normals, converting surface positions both ways |
+| Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
+| Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
+| Repeatability | Same steps twice give identical numbers; undo equals replay |
+| Release jump | Difference between the dragged and the settled result stays small |
+| Browser | App starts, the scene draws, one full drag works, with WebGPU and with WebGL 2 |
+
+Whether it *feels* good cannot be tested automatically. That is judged by trying it.
+
+## 10. Decisions for the prototype
+
+1. **Each side is pulled separately.** An optional "mirror" switch applies the same pull to the other side.
+2. **Starting slack** is enough to open each section to a chosen maximum width, adjustable in the prototype.
+3. **Knots start fixed.** Sliding knots are tried afterwards and the feel is compared.
