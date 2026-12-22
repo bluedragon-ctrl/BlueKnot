@@ -5,7 +5,7 @@ Each stage ends with something you can run and review. Later stages are less cer
 ## Stage 0: Decisions
 
 - [x] Choose the tech stack
-- [ ] Review the architecture, roadmap and conventions
+- [x] Review the architecture, roadmap and conventions
 
 ## Stage 1: Project setup
 

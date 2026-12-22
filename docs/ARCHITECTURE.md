@@ -1,6 +1,6 @@
 # BlueKnot architecture
 
-Status: draft for review. Nothing here is implemented yet.
+Status: approved. See `docs/ROADMAP.md` for what is implemented.
 
 BlueKnot simulates decorative rope tying around 3D objects. The user wraps, hooks and knots a rope with semi-automatic help. Visual plausibility and stability matter more than physical accuracy.
 
@@ -239,8 +239,8 @@ Input uses pointer events, so mouse, pen and touch share one path. Hover must ne
 
 Whether it *feels* good cannot be tested automatically. That is judged by trying it.
 
-## 10. Open questions
+## 10. Decisions for the prototype
 
-1. **One side or both?** Pulling one of two ropes gives half a diamond. Proposal: each side can be pulled separately, with an optional "mirror" switch that applies the same pull to the other side.
-2. **How much slack at the start?** Proposal: enough to open each section to a chosen maximum width, adjustable in the prototype.
-3. **Do knots move when a section opens?** On a real tie they are drawn closer together. Proposal: start with fixed knots, then try sliding ones and compare the feel.
+1. **Each side is pulled separately.** An optional "mirror" switch applies the same pull to the other side.
+2. **Starting slack** is enough to open each section to a chosen maximum width, adjustable in the prototype.
+3. **Knots start fixed.** Sliding knots are tried afterwards and the feel is compared.
