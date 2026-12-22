@@ -1,0 +1,134 @@
+import { expect, type Page, test } from '@playwright/test';
+import { coloursAt } from './pixels.ts';
+
+async function open(page: Page, metadata: unknown): Promise<string[]> {
+  const { query, backend } = metadata as { query: string; backend: string };
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  await page.goto(`./${query}`);
+  await expect(page.locator('#status')).toContainText(backend, { timeout: 60_000 });
+  return errors;
+}
+
+const turns = async (page: Page) =>
+  Number(/([\d.]+) turns/.exec((await page.locator('#status').textContent()) ?? '')?.[1]);
+
+test('wraps the loose rope around several times, turning the view with Space', async ({
+  page,
+}, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  await expect(status).toContainText('Esc to cancel');
+  let y = 157;
+  for (let i = 0; i < 12; i++) {
+    y += 12;
+    await page.mouse.move(590, y, { steps: 10 });
+    await expect(status).toContainText('turns');
+    // Turning the view leaves the rope where it is.
+    await page.keyboard.down('Space');
+    await expect(status).toContainText('release Space');
+    await page.mouse.move(410, y, { steps: 10 });
+    await page.keyboard.up('Space');
+    await expect(status).toContainText('Esc to cancel');
+  }
+  await page.mouse.move(500, y + 5, { steps: 10 });
+  await expect.poll(() => turns(page)).toBeGreaterThan(2.5);
+  await page.screenshot({ path: testInfo.outputPath('wrapped.png') });
+  await page.mouse.up();
+  await expect(status).toContainText('Drag the yellow end');
+  expect(errors).toEqual([]);
+});
+
+test('pulls, mirrors, cancels and resets', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  /** Where the ropes are, halfway between the upper two knots: left, middle and right. */
+  const look = async () => {
+    const row = await coloursAt(page, 430, 290, 90);
+    const blue = (from: number, to: number) =>
+      row.slice(from, to).some(([red = 0, , b = 0]) => b - red > 30);
+    return [blue(0, 25), blue(38, 50), blue(68, 90)];
+  };
+  const closed = [false, true, false];
+  const away = () => page.mouse.move(850, 200);
+  const pull = async (x: number) => {
+    await page.mouse.move(468, 290);
+    await page.mouse.down();
+    await page.mouse.move(x, 290, { steps: 8 });
+  };
+
+  await away();
+  await expect.poll(look, { timeout: 60_000 }).toEqual(closed);
+
+  await pull(440);
+  await expect(status).toContainText('Esc to cancel');
+  await expect(status).not.toContainText('Taut');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await away();
+  await expect.poll(look, { timeout: 30_000 }).toEqual(closed);
+
+  await page.keyboard.press('m');
+  await expect(page.getByLabel('Mirror pulls')).toBeChecked();
+  await pull(440);
+  await page.mouse.up();
+  await page.keyboard.press('m');
+  await away();
+  await expect.poll(look, { timeout: 30_000 }).toEqual([true, false, true]);
+  await page.screenshot({ path: testInfo.outputPath('mirrored.png') });
+
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await away();
+  await expect.poll(look, { timeout: 30_000 }).toEqual(closed);
+
+  await pull(380);
+  await expect(status).toContainText('Taut');
+  await page.screenshot({ path: testInfo.outputPath('taut.png') });
+  await page.mouse.up();
+  expect(errors).toEqual([]);
+});
+
+test('passes under a rope while Shift is held', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  await page.mouse.move(546, 290, { steps: 6 });
+  await expect(status).toContainText('Going over');
+  await page.keyboard.down('Shift');
+  await expect(status).toContainText('Going under');
+  await page.mouse.move(425, 290, { steps: 12 });
+  await page.keyboard.up('Shift');
+  await expect(status).toContainText('Going over');
+  await page.mouse.up();
+  await page.mouse.move(850, 200);
+
+  // The blue ropes are still visible where the red one passes. A rope on top would hide them.
+  const isBlue = async () => {
+    const row = await coloursAt(page, 462, 290, 26);
+    return row.filter(([red = 0, , blue = 0]) => blue - red > 30).length;
+  };
+  await expect.poll(isBlue, { timeout: 30_000 }).toBeGreaterThan(8);
+  await page.screenshot({ path: testInfo.outputPath('under.png') });
+  expect(errors).toEqual([]);
+});
+
+test('the right button rotates over a rope', async ({ page }, testInfo) => {
+  await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  const canvas = page.locator('canvas');
+  await page.mouse.move(468, 290);
+  await page.waitForTimeout(1000);
+  const before = await canvas.screenshot();
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(560, 290, { steps: 5 });
+  await page.mouse.up({ button: 'right' });
+  await expect(status).toContainText('Drag the yellow end');
+  await expect.poll(async () => (await canvas.screenshot()).equals(before)).toBe(false);
+});

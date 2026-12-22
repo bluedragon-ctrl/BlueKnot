@@ -3,7 +3,8 @@ import type { Tie } from './tie.ts';
 const RADIUS = 15;
 
 /**
- * The prototype's starting point: two vertical ropes joined by three knots.
+ * The prototype's starting point: two vertical ropes joined by three knots, and a third rope
+ * with a loose end to wrap around the object.
  * `thickness` is the diameter of one strand, in centimetres.
  */
 export function createStartingTie(thickness = 0.6): Tie {
@@ -16,6 +17,7 @@ export function createStartingTie(thickness = 0.6): Tie {
     ropes: [
       { id: 'L', strands: 2, thickness, length: 200 },
       { id: 'R', strands: 2, thickness, length: 200 },
+      { id: 'P', strands: 2, thickness, length: 600 },
     ],
     steps: [
       {
@@ -52,6 +54,16 @@ export function createStartingTie(thickness = 0.6): Tie {
         ropes: ['L', 'R'],
         at: { part: 'body', u: 0, v: 0.25 },
         slack: 4,
+      },
+      {
+        id: 's6',
+        do: 'place',
+        rope: 'P',
+        path: [
+          { part: 'body', u: 0.1, v: 0.94 },
+          { part: 'body', u: 0.1, v: 0.84 },
+        ],
+        loose: true,
       },
     ],
   };

@@ -38,6 +38,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+#controls label:has([type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+}
+
 #version {
   position: fixed;
   right: 16px;

@@ -1,17 +1,20 @@
 import { version } from '../../package.json';
-import { buildNetwork } from '../model/network.ts';
-import { createStartingTie, startingTie } from '../model/startingTie.ts';
-import { ROPE_THICKNESS, type Tie } from '../model/tie.ts';
-import { createView } from '../render/view.ts';
+import { startingTie } from '../model/startingTie.ts';
+import { ROPE_THICKNESS } from '../model/tie.ts';
+import { createView, type View } from '../render/view.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
-import { layRopes } from '../solver/layRopes.ts';
 import { connectSlider } from '../ui/slider.ts';
+import { connectDragging, type DragMessage } from './dragging.ts';
+import { createTying } from './tying.ts';
 
 const container = document.querySelector<HTMLElement>('#view');
 const status = document.querySelector<HTMLElement>('#status');
 const versionLabel = document.querySelector<HTMLElement>('#version');
-if (!container || !status || !versionLabel) {
-  throw new Error('index.html is missing #view, #status or #version');
+const mirror = document.querySelector<HTMLInputElement>('#mirror');
+const under = document.querySelector<HTMLInputElement>('#under');
+const reset = document.querySelector<HTMLButtonElement>('#reset');
+if (!container || !status || !versionLabel || !mirror || !under || !reset) {
+  throw new Error('index.html is missing one of its elements');
 }
 
 // Set first, so it is visible even when the 3D view fails to start.
@@ -20,15 +23,38 @@ versionLabel.textContent = `v${version} · ${__BUILD__}`;
 // Add ?renderer=webgl to the address to test the fallback.
 const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'webgl';
 
+/** Says what to do now. Shown together with the graphics system in use. */
+function describeDrag(message: DragMessage): string {
+  if (message.kind === 'idle') {
+    return 'Drag the yellow end to wrap, a blue rope between knots to pull, or elsewhere to rotate';
+  }
+  if (message.kind === 'turning') {
+    return message.hidden
+      ? 'The held rope is out of sight. Hold Space again and turn it back into view'
+      : 'Move to rotate the view, release Space to continue';
+  }
+  const { taut, settled, wrap } = message.state;
+  const parts = [
+    wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
+    wrap?.blocked && 'No room under a knot, going over',
+    wrap && !wrap.blocked && (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
+    taut && 'Taut: no more rope',
+    !settled && 'The ropes did not come to rest',
+    'Hold Space to rotate, Esc to cancel',
+  ];
+  return parts.filter(Boolean).join(' · ');
+}
+
 try {
   const cylinder = createCylinder(startingTie.shape.radius, startingTie.shape.height);
-  const prepare = (tie: Tie) => {
-    const network = buildNetwork(tie);
-    return { network, ropes: layRopes(network, cylinder) };
-  };
-  const view = await createView(
+  let view: View | undefined;
+  const tying = createTying(cylinder, ROPE_THICKNESS.min, ({ network, lines }) => {
+    view?.setRopes(network, lines);
+  });
+  const { network, lines } = tying.scene;
+  const created = await createView(
     container,
-    { cylinder, ...prepare(startingTie) },
+    { cylinder, network, ropes: lines },
     {
       forceWebGL,
       onStopped: () => {
@@ -36,12 +62,29 @@ try {
       },
     },
   );
+  view = created;
+  const showMessage = (message: DragMessage) => {
+    status.textContent = `${describeDrag(message)} · ${created.backend}`;
+  };
+  connectDragging(created, tying, cylinder, {
+    isMirrored: () => mirror.checked,
+    isUnder: () => under.checked,
+    onMessage: showMessage,
+  });
+  mirror.disabled = false;
+  under.disabled = false;
+  window.addEventListener('keydown', (event) => {
+    if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey) {
+      mirror.checked = !mirror.checked;
+    }
+  });
+  reset.addEventListener('click', () => tying.reset());
+  reset.disabled = false;
   const range = { min: ROPE_THICKNESS.min * 10, max: ROPE_THICKNESS.max * 10 };
   connectSlider('#thickness', range, (millimetres) => {
-    const { network, ropes } = prepare(createStartingTie(millimetres / 10));
-    view.setRopes(network, ropes);
+    tying.setThickness(millimetres / 10);
   });
-  status.textContent = `Drag to rotate, scroll to zoom · ${view.backend}`;
+  showMessage({ kind: 'idle' });
 } catch (error) {
   console.error(error);
   status.textContent = 'The 3D view could not start. This browser may not support WebGL 2.';

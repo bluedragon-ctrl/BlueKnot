@@ -1,15 +1,33 @@
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as THREE from 'three/webgpu';
+import type { Vec3 } from '../model/geometry.ts';
 import type { Network } from '../model/network.ts';
 import type { Cylinder } from '../shapes/cylinder.ts';
 import type { RopeLine } from '../solver/layRopes.ts';
-import { createRopes, disposeRopes } from './rope.ts';
+import { createHighlight, createKnots, createRope, disposeRopes, type Highlight } from './rope.ts';
+
+/** A place on screen, in pixels from the top left corner of the view. */
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
 
 export interface View {
   /** The graphics system in use, for display and tests. */
   readonly backend: 'WebGPU' | 'WebGL 2';
-  /** Replaces all ropes and knots on screen. */
+  /** Receives pointer events for the 3D scene. */
+  readonly element: HTMLElement;
+  /** Replaces all ropes and knots on screen. Lines that are the same object are not redrawn. */
   setRopes(network: Network, ropes: readonly RopeLine[]): void;
+  /** Marks a stretch of rope, or nothing. */
+  setHighlight(highlight: Highlight | null): void;
+  toScreen(point: Vec3): ScreenPoint;
+  /** Whether a point on the surface is on the side facing the camera. */
+  isFacing(point: Vec3): boolean;
+  /** The line of sight through a place on screen. */
+  sightLine(at: ScreenPoint): { readonly eye: Vec3; readonly direction: Vec3 };
+  /** Rotates the view as if dragged by this many pixels. */
+  turn(dx: number, dy: number): void;
 }
 
 export interface ViewContent {
@@ -46,14 +64,42 @@ export async function createView(
   addLights(scene);
   addFloor(scene, -cylinder.height / 2 - 12);
   addCylinder(scene, cylinder);
-  let drawnRopes = createRopes(network, ropes, cylinder);
-  scene.add(drawnRopes);
+
+  const drawn = new Map<string, { source: unknown; group: THREE.Group }>();
+  let current = { network, ropes };
+  const remove = (key: string) => {
+    const old = drawn.get(key);
+    if (!old) return;
+    scene.remove(old.group);
+    disposeRopes(old.group);
+    drawn.delete(key);
+  };
+  const draw = (key: string, source: unknown, create: () => THREE.Group) => {
+    if (drawn.get(key)?.source === source) return;
+    remove(key);
+    const group = create();
+    drawn.set(key, { source, group });
+    scene.add(group);
+  };
+  const setRopes = (newNetwork: Network, newRopes: readonly RopeLine[]) => {
+    current = { network: newNetwork, ropes: newRopes };
+    for (const line of newRopes) {
+      draw(`rope ${line.rope}`, line, () => createRope(newNetwork, line, cylinder));
+    }
+    const knots = [...newNetwork.nodes.values()].filter((node) => node.kind === 'knot');
+    draw('knots', JSON.stringify([knots, [...newNetwork.ropes.values()]]), () =>
+      createKnots(newNetwork, cylinder),
+    );
+  };
+  setRopes(network, ropes);
 
   const camera = new THREE.PerspectiveCamera(35, 1, 1, 1000);
   camera.position.set(35, 25, 155);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.enablePan = false;
+  // The right button always rotates, also where the left one would take a rope.
+  controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
   controls.minDistance = 50;
   controls.maxDistance = 300;
   // Keeps the camera above the floor, even fully zoomed out.
@@ -78,11 +124,51 @@ export async function createView(
   const usesWebGPU = 'isWebGPUBackend' in renderer.backend;
   return {
     backend: usesWebGPU ? 'WebGPU' : 'WebGL 2',
-    setRopes(newNetwork, newRopes) {
-      scene.remove(drawnRopes);
-      disposeRopes(drawnRopes);
-      drawnRopes = createRopes(newNetwork, newRopes, cylinder);
-      scene.add(drawnRopes);
+    element: renderer.domElement,
+    setRopes,
+    setHighlight(highlight) {
+      const line = current.ropes.find((l) => l.rope === highlight?.rope);
+      if (!highlight || !line) {
+        remove('highlight');
+        return;
+      }
+      draw('highlight', highlight, () =>
+        createHighlight(current.network, line, highlight, cylinder),
+      );
+    },
+    toScreen(point) {
+      camera.updateMatrixWorld();
+      const { x, y } = new THREE.Vector3(point.x, point.y, point.z).project(camera);
+      const { clientWidth, clientHeight } = container;
+      return { x: ((x + 1) / 2) * clientWidth, y: ((1 - y) / 2) * clientHeight };
+    },
+    isFacing(point) {
+      const { x, y, z } = cylinder.normal(point);
+      const towards = camera.position.clone().sub(new THREE.Vector3(point.x, point.y, point.z));
+      return towards.dot(new THREE.Vector3(x, y, z)) > 0;
+    },
+    sightLine({ x, y }) {
+      camera.updateMatrixWorld();
+      const { clientWidth, clientHeight } = container;
+      const direction = new THREE.Vector3(
+        (x / clientWidth) * 2 - 1,
+        1 - (y / clientHeight) * 2,
+        0.5,
+      )
+        .unproject(camera)
+        .sub(camera.position)
+        .normalize();
+      return { eye: camera.position.clone(), direction };
+    },
+    turn(dx, dy) {
+      // The same speed and limits as the normal rotation.
+      const angle = (2 * Math.PI) / container.clientHeight;
+      const offset = camera.position.clone().sub(controls.target);
+      const position = new THREE.Spherical().setFromVector3(offset);
+      position.theta -= dx * angle;
+      position.phi = Math.min(Math.max(position.phi - dy * angle, 0.01), controls.maxPolarAngle);
+      camera.position.setFromSpherical(position).add(controls.target);
+      camera.lookAt(controls.target);
     },
   };
 }

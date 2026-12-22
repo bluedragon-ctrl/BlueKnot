@@ -7,23 +7,78 @@ import type { RopeLine } from '../solver/layRopes.ts';
 
 const SIDES = 12;
 
-/** Draws ropes and knots from solver output. */
-export function createRopes(
+const FIXED_COLOUR = 0x2f4f8f;
+const LOOSE_COLOUR = 0xa63d2f;
+const GRAB_COLOUR = 0xffc247;
+const UNDER_COLOUR = 0x35c2a5;
+const TAUT_COLOUR = 0xff5a36;
+
+/** A stretch of rope that is, or can be, held by the user. */
+export interface Highlight {
+  readonly rope: string;
+  readonly first: number;
+  readonly last: number;
+  readonly taut: boolean;
+  /** The rope goes under what it reaches next. */
+  readonly under: boolean;
+}
+
+/** Draws one rope from solver output. */
+export function createRope(network: Network, line: RopeLine, part: ShapePart): THREE.Group {
+  const group = new THREE.Group();
+  const rope = network.ropes.get(line.rope);
+  if (!rope) throw new Error(`Unknown rope "${line.rope}"`);
+  const loose = network.sections.some((s) => s.rope === line.rope && s.route);
+  const material = new THREE.MeshStandardMaterial({
+    color: loose ? LOOSE_COLOUR : FIXED_COLOUR,
+    roughness: 0.8,
+  });
+  addStrands(group, rope, line, rope.thickness / 2, part, material);
+  if (loose) {
+    // Shows where to take the rope, without having to point at it first.
+    const handle = new THREE.Mesh(
+      new THREE.SphereGeometry(rope.thickness * 1.3, 24, 16),
+      new THREE.MeshStandardMaterial({ color: GRAB_COLOUR, roughness: 0.5 }),
+    );
+    handle.position.fromArray(line.points, line.points.length - 3);
+    handle.castShadow = true;
+    group.add(handle);
+  }
+  return group;
+}
+
+/** Draws a slightly thicker, bright rope over a stretch of rope. */
+export function createHighlight(
   network: Network,
-  lines: readonly RopeLine[],
+  line: RopeLine,
+  { first, last, taut, under }: Highlight,
   part: ShapePart,
 ): THREE.Group {
   const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ color: 0x2f4f8f, roughness: 0.8 });
-
-  for (const line of lines) {
-    const rope = network.ropes.get(line.rope);
-    if (!rope) throw new Error(`Unknown rope "${line.rope}"`);
-    for (let strand = 0; strand < rope.strands; strand++) {
-      const offset = (strand - (rope.strands - 1) / 2) * rope.thickness;
-      addStrand(group, strandPoints(line, offset, part), rope.thickness / 2, material);
-    }
+  const rope = network.ropes.get(line.rope) as RopeSpec;
+  const material = new THREE.MeshStandardMaterial({
+    color: taut ? TAUT_COLOUR : under ? UNDER_COLOUR : GRAB_COLOUR,
+    roughness: 0.6,
+  });
+  const stretch = { ...line, points: line.points.slice(first * 3, (last + 1) * 3) };
+  addStrands(group, rope, stretch, (rope.thickness / 2) * 1.12, part, material);
+  if (line.along && last === line.along.length - 1) {
+    // Covers the handle, which keeps its own colour underneath.
+    const handle = new THREE.Mesh(
+      new THREE.SphereGeometry(rope.thickness * 1.35, 24, 16),
+      material,
+    );
+    handle.position.fromArray(line.points, last * 3);
+    group.add(handle);
   }
+  return group;
+}
+
+/** Draws all knots. */
+export function createKnots(network: Network, part: ShapePart): THREE.Group {
+  const group = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial({ color: FIXED_COLOUR, roughness: 0.8 });
+
   for (const node of network.nodes.values()) {
     if (node.kind === 'knot') addKnot(group, node, network, part, material);
   }
@@ -37,6 +92,20 @@ export function disposeRopes(group: THREE.Group): void {
     object.geometry.dispose();
     object.material.dispose();
   });
+}
+
+function addStrands(
+  group: THREE.Group,
+  rope: RopeSpec,
+  line: RopeLine,
+  radius: number,
+  part: ShapePart,
+  material: THREE.Material,
+): void {
+  for (let strand = 0; strand < rope.strands; strand++) {
+    const offset = (strand - (rope.strands - 1) / 2) * rope.thickness;
+    addStrand(group, strandPoints(line, offset, part), radius, material);
+  }
 }
 
 /** Moves the rope's centre line sideways along the surface to get one strand. */
@@ -59,8 +128,7 @@ function addStrand(
   radius: number,
   material: THREE.Material,
 ): void {
-  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
-  const tube = new THREE.TubeGeometry(curve, points.length * 2, radius, SIDES);
+  const tube = createTube(points, radius);
   const cap = new THREE.SphereGeometry(radius, SIDES, SIDES);
   const parts: THREE.Mesh[] = [new THREE.Mesh(tube, material)];
   for (const end of [points[0], points.at(-1)]) {
@@ -74,6 +142,78 @@ function addStrand(
     mesh.receiveShadow = true;
     group.add(mesh);
   }
+}
+
+/**
+ * A tube through evenly spaced points. Three.js has a general one, but it takes several times as
+ * long, which matters for a long rope that is redrawn in every frame of a drag.
+ */
+function createTube(points: readonly THREE.Vector3[], radius: number): THREE.BufferGeometry {
+  // One smooth extra point in the middle of each gap rounds the corners.
+  const at = (i: number) => points[Math.min(Math.max(i, 0), points.length - 1)] as THREE.Vector3;
+  const path = points.flatMap((point, i) => {
+    if (i === points.length - 1) return [point];
+    const middle = point
+      .clone()
+      .add(at(i + 1))
+      .multiplyScalar(9 / 16)
+      .addScaledVector(at(i - 1), -1 / 16)
+      .addScaledVector(at(i + 2), -1 / 16);
+    return [point, middle];
+  });
+
+  const ring = SIDES + 1;
+  const positions = new Float32Array(path.length * ring * 3);
+  const normals = new Float32Array(positions.length);
+  const circle = Array.from({ length: ring }, (_, side) => {
+    const angle = (side / SIDES) * 2 * Math.PI;
+    return [Math.cos(angle), Math.sin(angle)] as const;
+  });
+  const along = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  const up = new THREE.Vector3();
+  let next = 0;
+  path.forEach((point, i) => {
+    const before = path[Math.max(i - 1, 0)] as THREE.Vector3;
+    const after = path[Math.min(i + 1, path.length - 1)] as THREE.Vector3;
+    along.subVectors(after, before).normalize();
+    // Carrying the direction from ring to ring keeps the tube from twisting.
+    across.addScaledVector(along, -across.dot(along));
+    if (across.lengthSq() < 1e-6) {
+      across.set(Math.abs(along.y) < 0.9 ? 0 : 1, Math.abs(along.y) < 0.9 ? 1 : 0, 0);
+      across.addScaledVector(along, -across.dot(along));
+    }
+    across.normalize();
+    up.crossVectors(along, across);
+    for (const [c, s] of circle) {
+      const x = across.x * c + up.x * s;
+      const y = across.y * c + up.y * s;
+      const z = across.z * c + up.z * s;
+      normals[next] = x;
+      normals[next + 1] = y;
+      normals[next + 2] = z;
+      positions[next] = point.x + x * radius;
+      positions[next + 1] = point.y + y * radius;
+      positions[next + 2] = point.z + z * radius;
+      next += 3;
+    }
+  });
+
+  const index = new Uint32Array((path.length - 1) * SIDES * 6);
+  let corner = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    for (let side = 0; side < SIDES; side++) {
+      const a = i * ring + side;
+      const b = a + ring;
+      index.set([a, a + 1, b, b, a + 1, b + 1], corner);
+      corner += 6;
+    }
+  }
+  const tube = new THREE.BufferGeometry();
+  tube.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  tube.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  tube.setIndex(new THREE.BufferAttribute(index, 1));
+  return tube;
 }
 
 /** Places a ready-made knot on the ropes it joins. */

@@ -152,7 +152,7 @@ Locked nodes and sections are fixed. They still act as obstacles and attachment 
 
 ### What exists so far
 
-Settle mode only, in `src/solver/settle.ts`. It repeats short rounds until nothing moves:
+**Pulling** uses settle mode only, in `src/solver/settle.ts`. It repeats short rounds until nothing moves:
 
 1. Held points move towards their targets, but no further than their rope allows.
 2. The rest of each pulled section straightens towards the shortest path.
@@ -166,13 +166,19 @@ Current limits:
 - The held point stays at the same place along the rope, so rope does not slide through it.
 - There is no bend rule yet, so a pulled section has a sharp corner at the held point.
 
+**Wrapping** is geometric, in `src/solver/route.ts` and `stackRopes.ts`. The last 6 cm or so of a dragged rope swing freely. Rope further back stays where it was laid, as if it had full grip. Dragging back picks it up again. A wrapped rope lies on top of everything laid before it, including its own earlier turns, except at crossings stored as `under`. Whichever rope is on top is raised to rest on what is underneath. Nothing passes under a knot: there the rope goes over, and the app says so. A wrapped rope does not hold or push other ropes.
+
+`src/solver/crossings.ts` follows the crossings during a drag. Each one gets the user's choice when it appears and keeps it. Until the other rope is actually crossed, the choice can still change.
+
 If settling reaches the step limit, the result says `settled: false` and the UI shows it.
 
 ### From dragging to a finished step
 
-While dragging, the user sees the live result. On release, the app stores only the final target, not the mouse movement. The network is then settled from its state before the drag.
+While dragging, the user sees the live result. On release of a pull, the app stores only the final target, not the mouse movement. The whole tie is then settled again from its laid ropes, so the result depends only on the steps.
 
-This keeps replay independent of how the user moved the mouse. The risk is a visible jump on release, if the two results differ. We will measure this in the prototype. A short animation may smooth a small difference, but a large one is a solver problem to fix.
+For a wrap the route is the user's decision, so it is stored as places on the surface about 1.5 cm apart.
+
+This keeps replay independent of how the user moved the mouse. The risk is a visible jump on release, if the two results differ. Tests keep it below 0.1 mm for pulls, and wraps do not move at all. A short animation may smooth a small difference, but a large one is a solver problem to fix.
 
 ### Repeatability
 
@@ -225,11 +231,14 @@ Rules:
 - A knot lists its ropes from left to right, seen from outside with the ropes running down. They leave the knot side by side in that order.
 - A knot goes after all nodes already on its ropes, as when tying from top to bottom.
 - `slack` on a knot is the extra rope, in centimetres, left in each section between it and the previous knot.
+- A direct pull names its rope, the two nodes around the section, and the place along it: `{ "do": "pull", "rope": "L", "between": ["k1", "k2"], "at": 0.5, "to": {...}, "mirror": true }`. A later pull on the same section replaces it. `mirror` adds the same pull on the opposite rope of the knots. The hooked form above, which names a node, is not implemented yet.
+- `loose: true` on `place` leaves the rope's end free. `{ "do": "wrap", "rope": "P", "path": [...], "crossings": [...] }` then lays the loose part. Its path starts after the last fixed point and replaces any earlier path.
+- A wrap's crossings look like `{ "rope": "L", "at": 12.4, "under": true }`. `at` is the place along the path: 12.4 lies between its 12th and 13th place. Where the rope meets itself, `with` gives the place on the earlier part. When ropes shift later, the nearest crossing with the same rope applies.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
 
-Further step kinds, added only when needed: `wrap`, `cross`, `tighten`, `unlock`, `attachToHook`.
+Further step kinds, added only when needed: `cross`, `tighten`, `unlock`, `attachToHook`.
 
 **Undo** removes the last step and restores the solver state saved after the step before it. **Replay** rebuilds from an empty scene. Both must give the same result, and a test checks this.
 
@@ -241,6 +250,21 @@ Further step kinds, added only when needed: `wrap`, `cross`, `tighten`, `unlock`
 - For doubled rope, two tubes are offset sideways from the band's centre. On the surface, "sideways" comes from the surface normal. For loose rope, the direction is carried along the curve to avoid sudden twists.
 - Knots are ready-made paths placed at nodes, sized from the rope's thickness (4 to 16 mm per strand). Their inner rope path is not simulated.
 - The prototype uses built-in materials only. Realistic fibres come later, with quality levels for weaker devices.
+
+### Controls
+
+| Input | Action |
+|---|---|
+| Left-drag on a rope between knots | Pull it over the surface |
+| Left-drag on the yellow end | Wrap the loose rope |
+| Left-drag elsewhere, right-drag anywhere | Rotate |
+| Wheel | Zoom |
+| Shift while wrapping, or the "Go under" switch | Pass under the next rope instead of over it |
+| Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
+| Esc while holding a rope | Cancel |
+| M | Mirror pulls on or off |
+
+If the pointer leaves the object, the rope stays at the nearest visible edge. After rotating, dragging continues from where the rope is on screen.
 
 Input uses pointer events, so mouse, pen and touch share one path. Hover must never be the only way to discover an action.
 

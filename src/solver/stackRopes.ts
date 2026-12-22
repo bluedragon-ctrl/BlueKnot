@@ -1,0 +1,352 @@
+import type { Vec3 } from '../model/geometry.ts';
+import type { Network, NetworkNode } from '../model/network.ts';
+import { type Crossing, type RopeSpec, ropeWidth } from '../model/tie.ts';
+import type { ShapePart } from '../shapes/shape.ts';
+import { cross, length } from '../shapes/vector.ts';
+import type { RopeLine } from './layRopes.ts';
+
+/** A raised rope comes back down over this many times the height it was raised by. */
+const RAMP = 5;
+/** Ropes raised higher than this many strands come down more steeply instead. */
+const RAMP_LIMIT = 3;
+/** A stored crossing applies to contacts this close to it, in places along the path. */
+const SAME_CROSSING = 10;
+/** Ropes count as stacked when none has to rise by more than this, in centimetres. */
+const STILL = 1e-4;
+const MAX_ROUNDS = 50;
+
+/** Something ropes can lie on or under. Its points are never moved. */
+interface Layer {
+  readonly rope: string | undefined;
+  readonly points: Float64Array;
+  readonly count: number;
+  readonly strands: number;
+  readonly thickness: number;
+  /** Height of each point's centre above the surface before raising. */
+  readonly base: Float64Array;
+  readonly lifted: Float64Array;
+  /** Length of rope before each point. */
+  readonly travelled: Float64Array;
+  /** Points held by a knot, which cannot rise. */
+  readonly tied: ReadonlySet<number>;
+}
+
+/** The upper rope's point has to be `clearance` above a place on the lower rope. */
+interface Contact {
+  readonly upper: Layer;
+  readonly index: number;
+  readonly lower: Layer;
+  /** The lower place lies between point `piece` and the next, `t` of the way. */
+  readonly piece: number;
+  readonly t: number;
+  readonly clearance: number;
+}
+
+/**
+ * Raises ropes where they pass over others.
+ *
+ * What lies on top is never read from positions. A wrapped rope lies over everything fixed, over
+ * ropes wrapped before it and over its own earlier turns, except at crossings stored as `under`.
+ * Knots are tied tight, so nothing passes under them. Lines that stay down are returned as is.
+ */
+export function stackRopes(
+  network: Network,
+  part: ShapePart,
+  lines: readonly RopeLine[],
+): RopeLine[] {
+  const layers = lines.map((line) => asLayer(line, network, part));
+  const knots = knotFronts(network, part);
+  const below = [...knots, ...layers.filter((_, i) => !lines[i]?.along)];
+  const contacts: Contact[] = [];
+  lines.forEach((line, i) => {
+    if (!line.along) return;
+    const layer = layers[i] as Layer;
+    addContacts(contacts, line, layer, below, network, part);
+    below.push(layer);
+  });
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    let moved = false;
+    for (const { upper, index, lower, piece, t, clearance } of contacts) {
+      if (upper.tied.has(index)) continue;
+      const from = heightOf(lower, piece);
+      const height = from + (heightOf(lower, piece + 1) - from) * t + clearance;
+      const lift = height - (upper.base[index] as number);
+      if (lift <= (upper.lifted[index] as number) + STILL) continue;
+      raise(upper, index, lift);
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  return lines.map((line, i) => withHeights(line, layers[i] as Layer, part));
+}
+
+/** Rope this close behind a point is the same stretch, not an earlier turn. In centimetres. */
+export function sameStretch(thickness: number): number {
+  return Math.max(4, 6 * thickness);
+}
+
+/** Whether a wrapped rope at this point would touch a knot, and so has to go over it. */
+export function touchesKnot(
+  network: Network,
+  part: ShapePart,
+  rope: RopeSpec,
+  point: Vec3,
+): boolean {
+  const normal = part.normal(point);
+  return [...network.nodes.values()].some((node) => {
+    if (node.kind !== 'knot') return false;
+    const { half, thickness, centre } = knotSize(node, network, part);
+    const away = flatten(
+      { x: point.x - centre.x, y: point.y - centre.y, z: point.z - centre.z },
+      normal,
+    );
+    const sideways = length({ x: away.x, y: 0, z: away.z });
+    const room = ropeWidth(rope) / 2;
+    return Math.abs(away.y) < 1.5 * thickness + room && sideways < half + thickness + room;
+  });
+}
+
+function asLayer(line: RopeLine, network: Network, part: ShapePart): Layer {
+  const { strands, thickness } = network.ropes.get(line.rope) as RopeSpec;
+  const { points } = line;
+  const count = points.length / 3;
+  const travelled = new Float64Array(count);
+  for (let i = 1; i < count; i++) {
+    const p = read(points, i - 1);
+    const q = read(points, i);
+    travelled[i] =
+      (travelled[i - 1] as number) + length({ x: q.x - p.x, y: q.y - p.y, z: q.z - p.z });
+  }
+  const tied = line.sections.filter((s) => network.nodes.get(s.to)?.kind === 'knot');
+  return {
+    rope: line.rope,
+    points,
+    count,
+    strands,
+    thickness,
+    base: Float64Array.from({ length: count }, (_, i) => part.distance(read(points, i))),
+    lifted: new Float64Array(count),
+    travelled,
+    tied: new Set(tied.map((s) => s.last)),
+  };
+}
+
+function heightOf({ base, lifted }: Layer, index: number): number {
+  return (base[index] as number) + (lifted[index] as number);
+}
+
+/** Lifts a point, and the rope on both sides of it so that it comes down gently. */
+function raise({ lifted, travelled, thickness, count, tied }: Layer, index: number, lift: number) {
+  lifted[index] = lift;
+  const reach = RAMP * Math.min(lift, RAMP_LIMIT * thickness);
+  for (const way of [-1, 1]) {
+    for (let k = index + way; k >= 0 && k < count && !tied.has(k); k += way) {
+      const away = Math.abs((travelled[k] as number) - (travelled[index] as number));
+      const near = 1 - away / reach;
+      if (near <= 0) break;
+      lifted[k] = Math.max(lifted[k] as number, lift * near * near);
+    }
+  }
+}
+
+function withHeights(line: RopeLine, { lifted }: Layer, part: ShapePart): RopeLine {
+  if (lifted.every((lift) => lift === 0)) return line;
+  const points = line.points.slice();
+  lifted.forEach((lift, i) => {
+    if (lift === 0) return;
+    const { x, y, z } = part.normal(read(line.points, i));
+    points[i * 3] = (points[i * 3] as number) + x * lift;
+    points[i * 3 + 1] = (points[i * 3 + 1] as number) + y * lift;
+    points[i * 3 + 2] = (points[i * 3 + 2] as number) + z * lift;
+  });
+  return { ...line, points };
+}
+
+/** Finds all places where a wrapped rope touches what was there before it. */
+function addContacts(
+  contacts: Contact[],
+  line: RopeLine,
+  own: Layer,
+  below: readonly Layer[],
+  network: Network,
+  part: ShapePart,
+): void {
+  const along = line.along as Float64Array;
+  const rope = network.ropes.get(line.rope) as RopeSpec;
+  const stored = network.sections.find((s) => s.rope === line.rope && s.route)?.crossings ?? [];
+  const crossings = stored.filter((crossing) => {
+    // Next to a knot there is no room underneath, for example after choosing thicker rope.
+    if (!crossing.under || crossing.rope === line.rope) return true;
+    const index = along.findIndex((place) => place >= crossing.at);
+    const point = read(line.points, index < 0 ? own.count - 1 : index);
+    return !touchesKnot(network, part, rope, point);
+  });
+
+  const add = (index: number, lower: Layer, meeting: Meeting) => {
+    const { piece, t, clearance } = meeting;
+    const place = along[index] as number;
+    const other = lower === own ? (along[piece] as number) : undefined;
+    if (lower.rope !== undefined && isUnder(crossings, lower.rope, place, other)) {
+      // Both ends of the piece above have to clear this rope.
+      for (const end of [piece, piece + 1]) {
+        contacts.push({ upper: lower, index: end, lower: own, ...pieceAt(own, index), clearance });
+      }
+    } else {
+      contacts.push({ upper: own, index, lower, piece, t, clearance });
+    }
+  };
+
+  const stretch = sameStretch(rope.thickness);
+  let earlier = 0;
+  for (let i = 0; i < own.count; i++) {
+    const at = own.travelled[i] as number;
+    while (at - (own.travelled[earlier + 1] as number) > stretch) earlier++;
+    const point = read(own.points, i);
+    const normal = part.normal(point);
+    for (const lower of below) {
+      meet(point, normal, own, lower, lower.count, (meeting) => add(i, lower, meeting));
+    }
+    meet(point, normal, own, own, earlier + 1, (meeting) => add(i, own, meeting));
+  }
+}
+
+function pieceAt({ count }: Layer, index: number): { piece: number; t: number } {
+  return index < count - 1 ? { piece: index, t: 0 } : { piece: index - 1, t: 1 };
+}
+
+function isUnder(
+  crossings: readonly Crossing[],
+  rope: string,
+  at: number,
+  other: number | undefined,
+): boolean {
+  let nearest = SAME_CROSSING;
+  let under = false;
+  for (const crossing of crossings) {
+    if (crossing.rope !== rope) continue;
+    const away =
+      Math.abs(crossing.at - at) +
+      (other === undefined ? 0 : Math.abs((crossing.with ?? other) - other));
+    if (away >= nearest) continue;
+    nearest = away;
+    under = crossing.under;
+  }
+  return under;
+}
+
+export interface Meeting {
+  /** The place lies between point `piece` and the next, `t` of the way. */
+  readonly piece: number;
+  readonly t: number;
+  /** Height between the two centres when one rope lies on the other. */
+  readonly clearance: number;
+}
+
+type Band = Pick<Layer, 'points' | 'strands' | 'thickness'>;
+
+/** Reports every piece of `other` that a rope at `point` touches, looking down on the surface. */
+export function meet(
+  point: Vec3,
+  normal: Vec3,
+  rope: Pick<Band, 'strands' | 'thickness'>,
+  { points, strands, thickness }: Band,
+  count: number,
+  found: (meeting: Meeting) => void,
+): void {
+  const touching = (rope.thickness + thickness) / 2;
+  const reach = (rope.strands * rope.thickness + strands * thickness) / 2;
+  // Points can be up to a few centimetres apart in every direction, so stay on the safe side.
+  const far = reach + 4;
+  for (let i = 0; i < count - 1; i++) {
+    const ax = (points[i * 3] as number) - point.x;
+    const ay = (points[i * 3 + 1] as number) - point.y;
+    const az = (points[i * 3 + 2] as number) - point.z;
+    if (Math.abs(ay) > far || Math.abs(ax) > far || Math.abs(az) > far) continue;
+
+    const a = flatten({ x: ax, y: ay, z: az }, normal);
+    const b = flatten(
+      {
+        x: (points[i * 3 + 3] as number) - point.x,
+        y: (points[i * 3 + 4] as number) - point.y,
+        z: (points[i * 3 + 5] as number) - point.z,
+      },
+      normal,
+    );
+    const along = { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z };
+    const size = along.x * along.x + along.y * along.y + along.z * along.z;
+    const t =
+      size > 0
+        ? Math.min(Math.max(-(a.x * along.x + a.y * along.y + a.z * along.z) / size, 0), 1)
+        : 0;
+    const beside = length({ x: a.x + along.x * t, y: a.y + along.y * t, z: a.z + along.z * t });
+    if (beside >= reach) continue;
+
+    // The highest contact between any two strands decides.
+    let clearance = -1;
+    for (let mine = 0; mine < rope.strands; mine++) {
+      for (let theirs = 0; theirs < strands; theirs++) {
+        const offset =
+          beside +
+          (mine - (rope.strands - 1) / 2) * rope.thickness -
+          (theirs - (strands - 1) / 2) * thickness;
+        const inside = touching * touching - offset * offset;
+        if (inside > 0) clearance = Math.max(clearance, Math.sqrt(inside));
+      }
+    }
+    if (clearance >= 0) found({ piece: i, t, clearance });
+  }
+}
+
+function knotSize(node: NetworkNode, network: Network, part: ShapePart) {
+  const ropes = node.ropes.map((id) => network.ropes.get(id) as RopeSpec);
+  return {
+    thickness: Math.max(...ropes.map((rope) => rope.thickness)),
+    half: ropes.reduce((sum, rope) => sum + ropeWidth(rope), 0) / 2,
+    centre: part.toPoint(node.at),
+  };
+}
+
+/** The turns across the front of each knot, which wrapped ropes have to pass over. */
+function knotFronts(network: Network, part: ShapePart): Layer[] {
+  return [...network.nodes.values()]
+    .filter((node) => node.kind === 'knot')
+    .flatMap((node) => {
+      const { thickness, half, centre } = knotSize(node, network, part);
+      const out = part.normal(centre);
+      // Knots are drawn upright, so their turns run sideways.
+      const side = cross({ x: 0, y: 1, z: 0 }, out);
+      const height = 1.5 * thickness;
+      return [-1, 0, 1].map((turn): Layer => {
+        const points = Float64Array.from(
+          [-half, 0, half].flatMap((x) => [
+            centre.x + side.x * x + out.x * height,
+            centre.y + turn * thickness,
+            centre.z + side.z * x + out.z * height,
+          ]),
+        );
+        return {
+          rope: undefined,
+          points,
+          count: 3,
+          strands: 1,
+          thickness,
+          base: Float64Array.from([0, 1, 2], (i) => part.distance(read(points, i))),
+          lifted: new Float64Array(3),
+          travelled: Float64Array.of(0, half, 2 * half),
+          tied: new Set(),
+        };
+      });
+    });
+}
+
+function read(points: Float64Array, index: number): Vec3 {
+  const i = index * 3;
+  return { x: points[i] as number, y: points[i + 1] as number, z: points[i + 2] as number };
+}
+
+/** Removes the part of a direction that points away from the surface. */
+function flatten(v: Vec3, normal: Vec3): Vec3 {
+  const up = v.x * normal.x + v.y * normal.y + v.z * normal.z;
+  return { x: v.x - normal.x * up, y: v.y - normal.y * up, z: v.z - normal.z * up };
+}

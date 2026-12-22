@@ -3,6 +3,7 @@ import type { Network, NetworkNode, Section } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
+import { between, distanceBetween } from './route.ts';
 
 /** Centre line of one rope. */
 export interface RopeLine {
@@ -10,6 +11,8 @@ export interface RopeLine {
   /** x, y, z of each point in turn. */
   readonly points: Float64Array;
   readonly sections: readonly SectionLine[];
+  /** Only for a rope with a loose end: each point's place along the path, as in `Crossing`. */
+  readonly along?: Float64Array;
 }
 
 /** The part of a rope's line that belongs to one section. */
@@ -19,7 +22,7 @@ export interface SectionLine {
   /** Numbers of the first and last point. Neighbouring sections share a point. */
   readonly first: number;
   readonly last: number;
-  /** How much rope the section contains: its laid length plus slack. */
+  /** How much rope the section contains: its laid length plus slack. Loose ends are extra. */
   readonly length: number;
 }
 
@@ -34,14 +37,14 @@ const SPACING = 1;
  */
 export function layRopes(network: Network, part: ShapePart): RopeLine[] {
   const directions = nodeDirections(network, part);
-  const lines = new Map<string, { points: number[]; sections: SectionLine[] }>();
+  const lines = new Map<string, { points: number[]; sections: SectionLine[]; along: number[] }>();
   for (const section of network.sections) {
     const rope = network.ropes.get(section.rope) as RopeSpec;
-    const line = lines.get(section.rope) ?? { points: [], sections: [] };
+    const line = lines.get(section.rope) ?? { points: [], sections: [], along: [] };
     lines.set(section.rope, line);
 
     const first = Math.max(0, line.points.length / 3 - 1);
-    addSection(line.points, section, network, directions, rope, part);
+    addSection(line, section, network, directions, rope, part);
     const last = line.points.length / 3 - 1;
     line.sections.push({
       from: section.from,
@@ -51,11 +54,11 @@ export function layRopes(network: Network, part: ShapePart): RopeLine[] {
       length: pathLength(line.points, first, last) + section.slack,
     });
   }
-  return [...lines].map(([rope, { points, sections }]) => ({
-    rope,
-    points: Float64Array.from(points),
-    sections,
-  }));
+  const loose = new Set(network.sections.filter((s) => s.route).map((s) => s.rope));
+  return [...lines].map(([rope, { points, sections, along }]) => {
+    const line = { rope, points: Float64Array.from(points), sections };
+    return loose.has(rope) ? { ...line, along: Float64Array.from(along) } : line;
+  });
 }
 
 /** Length of a rope line between two of its points. */
@@ -71,7 +74,7 @@ export function pathLength(points: ArrayLike<number>, first: number, last: numbe
 }
 
 function addSection(
-  points: number[],
+  { points, along }: { points: number[]; along: number[] },
   section: Section,
   network: Network,
   directions: ReadonlyMap<string, Vec3>,
@@ -83,17 +86,31 @@ function addSection(
   const start = besideNode(from, directions.get(from.id) as Vec3, network, rope, part);
   const end = besideNode(to, directions.get(to.id) as Vec3, network, rope, part);
 
-  // Go the shorter way round, also across the place where u jumps from 1 to 0.
-  const turn = end.u - start.u - Math.round(end.u - start.u);
-  const rise = end.v - start.v;
-  const count = Math.max(
-    1,
-    Math.round(length(subtract(part.toPoint(end), part.toPoint(start))) / SPACING),
-  );
-  // Neighbouring sections share a point, so only the first one adds its start.
+  // Wrapped rope has to bend over other ropes, so thin rope needs closer points.
+  const spacing = section.route ? Math.min(SPACING, rope.thickness) : SPACING;
+  const stops = [start, ...(section.route ?? []), end];
+  stops.slice(1).forEach((stop, i) => {
+    addStraight(points, stops[i] as SurfacePosition, stop, spacing, rope, part);
+    // Fixed sections before the loose end all count as its start.
+    const added = points.length / 3 - along.length;
+    const first = i === 0 && along.length === 0 ? 0 : 1;
+    const count = added - 1 + first;
+    for (let k = first; k <= count; k++) along.push(section.route ? i + k / count : 0);
+  });
+}
+
+function addStraight(
+  points: number[],
+  start: SurfacePosition,
+  end: SurfacePosition,
+  spacing: number,
+  rope: RopeSpec,
+  part: ShapePart,
+): void {
+  const count = Math.max(1, Math.round(distanceBetween(part, start, end) / spacing));
+  // Neighbouring stretches share a point, so only the first one adds its start.
   for (let i = points.length === 0 ? 0 : 1; i <= count; i++) {
-    const t = i / count;
-    const surface = part.toPoint({ part: part.name, u: start.u + turn * t, v: start.v + rise * t });
+    const surface = part.toPoint(between(start, end, i / count));
     const normal = part.normal(surface);
     const lift = rope.thickness / 2;
     points.push(

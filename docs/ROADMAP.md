@@ -27,8 +27,8 @@ Each increment is runnable and committed separately.
 
 1. ✅ **Two ropes on the cylinder.** Vertical ropes joined by knots, drawn from tie data. No movement yet.
 2. ✅ **Network solver.** Settles pulled sections between fixed knots. Tested without a browser.
-3. **Direct pull.** Drag a section sideways with simple visuals. This is the earliest possible feel test, so tuning starts here.
-4. **Hooked rope.** A third rope hooks around a section and does the pulling. The loose part follows softly.
+3. ✅ **Direct pull.** Drag a section sideways with simple visuals. This is the earliest possible feel test, so tuning starts here. Wrapping a loose rope around the cylinder was added as a test of the controls.
+4. **Tighten and hook.** A button tightens the wrapped rope. Hooked around a section, it then pulls that section open.
 5. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness.
 6. **Undo, replay, save and load.**
 7. **Feel review.** Try variants: fixed or sliding knots, one side or mirrored, different slack.
@@ -48,7 +48,7 @@ If it does not feel good, we stop and choose between more tuning, a more geometr
 
 ## Stage 3: Wrapping and simple shapes
 
-- Wrap a rope around the object, with crossings over and under
+- Wrap a rope around the object, with crossings over and under. A simple version exists since 0.5.0
 - Environment hooks, and objects hanging from them
 - Block and plate, which test sharp edges
 - Rebuild a tie on a different size and shape

@@ -88,3 +88,31 @@ it('rejects impossible sizes', () => {
   expect(() => createCylinder(0, 10)).toThrow(RangeError);
   expect(() => createCylinder(10, Number.NaN)).toThrow(RangeError);
 });
+
+describe('looking at the surface', () => {
+  const body = createCylinder(15, 80);
+  const eye = { x: 0, y: 0, z: 155 };
+
+  it('finds the near side', () => {
+    const { u, v } = body.lookAt(eye, { x: 0, y: 0.1, z: -1 });
+    expect(u).toBeCloseTo(0, 10);
+    expect(v).toBeCloseTo(0.5 + 14 / 80, 10);
+  });
+
+  it.each([
+    ['right', 1, 0.25],
+    ['left', -1, 0.75],
+  ])('stays at the visible edge when looking past it, %s', (_, side, edge) => {
+    const at = (x: number) => body.lookAt(eye, { x: x * side, y: 0, z: -155 }).u;
+    // From a finite distance slightly less than a quarter turn is visible.
+    expect(Math.abs(at(15.1) - edge)).toBeLessThan(0.03);
+    expect(Math.abs(at(60) - edge)).toBeLessThan(0.08);
+    // No jump between just hitting and just missing.
+    expect(Math.abs(at(15.07) - at(15.08))).toBeLessThan(0.01);
+  });
+
+  it('stays at the rim when looking above or below', () => {
+    expect(body.lookAt(eye, { x: 0, y: 1, z: -1 }).v).toBe(1);
+    expect(body.lookAt(eye, { x: 0, y: -1, z: -1 }).v).toBe(0);
+  });
+});

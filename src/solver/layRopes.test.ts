@@ -76,7 +76,7 @@ it.each(Object.entries(ROPE_THICKNESS))(
 it.each(Object.entries(ROPE_THICKNESS))(
   'passes through each knot at the same height on both ropes, at %s thickness',
   (_, thickness) => {
-    for (const line of lay(createStartingTie(thickness))) {
+    for (const line of lay(createStartingTie(thickness)).slice(0, 2)) {
       const heights = line.sections.slice(1).map((s) => line.points[s.first * 3 + 1]);
       expect(heights).toEqual([20, 0, -20].map((y) => expect.closeTo(y, 9)));
     }
