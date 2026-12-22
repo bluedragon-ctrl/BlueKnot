@@ -9,10 +9,10 @@ Each stage ends with something you can run and review. Later stages are less cer
 
 ## Stage 1: Project setup
 
-- [ ] Upgrade Node to version 26 LTS on the development machine
-- [ ] Project with Vite, TypeScript, Biome, Vitest and Playwright
-- [ ] Minimal scene: a lit cylinder with a rotating camera
-- [ ] First tests for the cylinder shape
+- [x] Upgrade Node to version 26 LTS on the development machine
+- [x] Project with Vite, TypeScript, Biome, Vitest and Playwright
+- [x] Minimal scene: a lit cylinder with a rotating camera
+- [x] First tests for the cylinder shape
 - [ ] Automatic tests, build and publishing to GitHub Pages on each push to `main`
 
 Done when the scene opens from the public link and all tests pass. **Stop for review.**

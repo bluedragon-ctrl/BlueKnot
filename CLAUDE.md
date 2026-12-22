@@ -11,14 +11,15 @@ Web app for simulating decorative rope tying around 3D objects. Read `docs/ARCHI
 
 ## Commands
 
-Not available until Stage 1 (project setup). Planned:
+Needs Node 26. Run `npm install` once first.
 
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Start the app locally |
 | `npm test` | Shape, model and solver tests, no browser |
-| `npm run test:browser` | Playwright browser tests |
+| `npm run test:browser` | Browser tests in the installed Chrome, with WebGPU and WebGL 2 |
 | `npm run check` | Type check, lint and format check |
+| `npm run format` | Fix formatting |
 | `npm run build` | Production build |
 
 Before each commit, run `npm run check` and `npm test`.
@@ -39,4 +40,4 @@ Before each commit, run `npm run check` and `npm test`.
 ## Git
 
 - Small commits, one runnable increment each.
-- Work on a branch and open a pull request. `main` is published to GitHub Pages from Stage 1 on.
+- Work on a branch and open a pull request. Every push to `main` is tested and published to GitHub Pages.

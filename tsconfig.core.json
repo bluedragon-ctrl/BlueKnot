@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": []
+  },
+  "include": ["src/model", "src/shapes", "src/solver"],
+  "exclude": ["**/*.test.ts"]
+}

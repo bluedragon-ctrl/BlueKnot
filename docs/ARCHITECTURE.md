@@ -24,7 +24,7 @@ BlueKnot simulates decorative rope tying around 3D objects. The user wraps, hook
 | Tools runtime | Node 26 LTS |
 | Hosting | GitHub Pages, static files only |
 
-Exact versions will be pinned in `package.json` at setup.
+Exact versions are pinned in `package.json`.
 
 What would make us change a choice:
 
@@ -59,7 +59,7 @@ src/
 | `ui` | `model`, and commands from `app` |
 | `app` | everything |
 
-`model`, `shapes` and `solver` are compiled without browser types, so using the DOM or Three.js there is a build error.
+`model`, `shapes` and `solver` are compiled without browser types, and a lint rule blocks imports of Three.js, `render`, `ui` and `app`. `npm run check` fails if either is broken.
 
 Data flows one way:
 
@@ -85,7 +85,7 @@ A surface position is a part name plus two numbers:
 { "part": "body", "u": 0.25, "v": 0.6 }
 ```
 
-On the cylinder, `u` is the position around it in turns (0 to 1) and `v` is the height (0 bottom, 1 top). No 3D coordinates are stored in a tie, so the same tie can be rebuilt on a different size, a similar shape, or a mannequin in another pose.
+On the cylinder, `u` is the position around it in turns (0 to 1, starting at the front and going right) and `v` is the height (0 bottom, 1 top). No 3D coordinates are stored in a tie, so the same tie can be rebuilt on a different size, a similar shape, or a mannequin in another pose.
 
 The cylinder, block, plate and globes use exact formulas. The torso is the first shape expected to need a precomputed distance field. It will answer the same questions, so the solver does not change.
 

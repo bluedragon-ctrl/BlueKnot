@@ -1,0 +1,30 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #d9d5cd;
+  color: #3a352e;
+  font:
+    14px / 1.4 system-ui,
+    sans-serif;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+}
+
+#view canvas {
+  display: block;
+  /* Lets touch rotate the view instead of scrolling the page. */
+  touch-action: none;
+}
+
+#status {
+  position: fixed;
+  left: 16px;
+  bottom: 12px;
+  margin: 0;
+  pointer-events: none;
+}
