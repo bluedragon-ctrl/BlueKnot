@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
 import type { Vec3 } from '../model/geometry.ts';
 import { buildNetwork } from '../model/network.ts';
-import { startingTie } from '../model/startingTie.ts';
+import { createStartingTie, startingTie } from '../model/startingTie.ts';
+import { ROPE_THICKNESS } from '../model/tie.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { layRopes } from './layRopes.ts';
 
 const cylinder = createCylinder(startingTie.shape.radius, startingTie.shape.height);
-const lay = () => layRopes(buildNetwork(startingTie), cylinder);
+const lay = (tie = startingTie) => layRopes(buildNetwork(tie), cylinder);
 
 function toPoints(values: Float64Array | undefined): Vec3[] {
   if (!values) throw new Error('Rope is missing');
@@ -53,3 +54,21 @@ it('keeps the ropes side by side, touching but not overlapping', () => {
 it('gives identical numbers every time', () => {
   expect(lay()).toEqual(lay());
 });
+
+it.each(Object.entries(ROPE_THICKNESS))(
+  'fits ropes of %s thickness on the surface',
+  (_, thickness) => {
+    const [l, r] = lay(createStartingTie(thickness)).map((line) => toPoints(line.points)) as [
+      Vec3[],
+      Vec3[],
+    ];
+    for (const point of [...l, ...r]) {
+      expect(cylinder.distance(point)).toBeCloseTo(thickness / 2, 10);
+    }
+    l.forEach((point, i) => {
+      const gap = (r[i] as Vec3).x - point.x;
+      expect(gap).toBeGreaterThan(2 * thickness * 0.99);
+      expect(gap).toBeLessThan(2 * thickness * 1.1);
+    });
+  },
+);

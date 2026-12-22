@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Network, NetworkNode } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
+import { wrapKnot } from '../shapes/knots.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import type { RopeLine } from '../solver/layRopes.ts';
 
@@ -27,6 +28,15 @@ export function createRopes(
     if (node.kind === 'knot') addKnot(group, node, network, part, material);
   }
   return group;
+}
+
+/** Frees the graphics memory of ropes that are no longer shown. */
+export function disposeRopes(group: THREE.Group): void {
+  group.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    object.material.dispose();
+  });
 }
 
 /** Moves the rope's centre line sideways along the surface to get one strand. */
@@ -66,7 +76,7 @@ function addStrand(
   }
 }
 
-/** A ready-made knot: a rope wound tightly around the ropes it joins. */
+/** Places a ready-made knot on the ropes it joins. */
 function addKnot(
   group: THREE.Group,
   node: NetworkNode,
@@ -77,20 +87,10 @@ function addKnot(
   const ropes = node.ropes.map((id) => network.ropes.get(id) as RopeSpec);
   const thickness = Math.max(...ropes.map((rope) => rope.thickness));
   const width = ropes.reduce((sum, rope) => sum + ropeWidth(rope), 0);
-  const turns = 3;
-  const steps = turns * 32;
-
-  const points = Array.from({ length: steps + 1 }, (_, i) => {
-    const angle = Math.PI + (i / steps) * turns * 2 * Math.PI;
-    return new THREE.Vector3(
-      Math.sin(angle) * (width / 2 + thickness * 0.35),
-      (0.5 - i / steps) * turns * thickness,
-      Math.cos(angle) * thickness,
-    );
-  });
+  const points = wrapKnot({ width, thickness }).map(({ x, y, z }) => new THREE.Vector3(x, y, z));
   const curve = new THREE.CatmullRomCurve3(points);
   const mesh = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, steps * 2, thickness / 2, SIDES),
+    new THREE.TubeGeometry(curve, points.length * 2, thickness / 2, SIDES),
     material,
   );
   mesh.castShadow = true;

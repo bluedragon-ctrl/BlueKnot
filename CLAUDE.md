@@ -32,6 +32,7 @@ Before each commit, run `npm run check` and `npm test`.
 - Over/under order comes from crossing data, never from positions.
 - Ties store user decisions and surface positions, never calculated 3D points.
 - Changes to the tie format need a version update once files have been saved by users.
+- Rope thickness is adjustable. Test every knot, and anything else whose shape depends on the rope, at `ROPE_THICKNESS` min, mid and max. New knots go in the `knots` list in `src/shapes/knots.ts`, which the tests cover automatically.
 - Solver bugs get a failing test first, then a fix.
 - Do not loosen a test tolerance to make a test pass without explaining why.
 - Units: centimetres, Y up. `u` on a cylinder is in turns, not radians.

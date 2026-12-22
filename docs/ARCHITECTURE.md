@@ -223,7 +223,7 @@ Further step kinds, added only when needed: `wrap`, `cross`, `tighten`, `unlock`
 
 - A smooth curve is drawn through the rope points, with a tube around it.
 - For doubled rope, two tubes are offset sideways from the band's centre. On the surface, "sideways" comes from the surface normal. For loose rope, the direction is carried along the curve to avoid sudden twists.
-- Knots are ready-made models or simple shapes placed at nodes. Their inner rope path is not simulated.
+- Knots are ready-made paths placed at nodes, sized from the rope's thickness (4 to 16 mm per strand). Their inner rope path is not simulated.
 - The prototype uses built-in materials only. Realistic fibres come later, with quality levels for weaker devices.
 
 Input uses pointer events, so mouse, pen and touch share one path. Hover must never be the only way to discover an action.
@@ -233,6 +233,7 @@ Input uses pointer events, so mouse, pen and touch share one path. Hover must ne
 | Level | Checks |
 |---|---|
 | Shapes | Distances, normals, converting surface positions both ways |
+| Knots | Every knot at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
 | Repeatability | Same steps twice give identical numbers; undo equals replay |

@@ -3,11 +3,13 @@ import * as THREE from 'three/webgpu';
 import type { Network } from '../model/network.ts';
 import type { Cylinder } from '../shapes/cylinder.ts';
 import type { RopeLine } from '../solver/layRopes.ts';
-import { createRopes } from './rope.ts';
+import { createRopes, disposeRopes } from './rope.ts';
 
 export interface View {
   /** The graphics system in use, for display and tests. */
   readonly backend: 'WebGPU' | 'WebGL 2';
+  /** Replaces all ropes and knots on screen. */
+  setRopes(network: Network, ropes: readonly RopeLine[]): void;
 }
 
 export interface ViewContent {
@@ -44,7 +46,8 @@ export async function createView(
   addLights(scene);
   addFloor(scene, -cylinder.height / 2 - 12);
   addCylinder(scene, cylinder);
-  scene.add(createRopes(network, ropes, cylinder));
+  let drawnRopes = createRopes(network, ropes, cylinder);
+  scene.add(drawnRopes);
 
   const camera = new THREE.PerspectiveCamera(35, 1, 1, 1000);
   camera.position.set(35, 25, 155);
@@ -73,7 +76,15 @@ export async function createView(
   });
 
   const usesWebGPU = 'isWebGPUBackend' in renderer.backend;
-  return { backend: usesWebGPU ? 'WebGPU' : 'WebGL 2' };
+  return {
+    backend: usesWebGPU ? 'WebGPU' : 'WebGL 2',
+    setRopes(newNetwork, newRopes) {
+      scene.remove(drawnRopes);
+      disposeRopes(drawnRopes);
+      drawnRopes = createRopes(newNetwork, newRopes, cylinder);
+      scene.add(drawnRopes);
+    },
+  };
 }
 
 function addLights(scene: THREE.Scene): void {

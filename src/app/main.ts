@@ -1,8 +1,10 @@
 import { buildNetwork } from '../model/network.ts';
-import { startingTie } from '../model/startingTie.ts';
+import { createStartingTie, startingTie } from '../model/startingTie.ts';
+import { ROPE_THICKNESS, type Tie } from '../model/tie.ts';
 import { createView } from '../render/view.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { layRopes } from '../solver/layRopes.ts';
+import { connectSlider } from '../ui/slider.ts';
 
 const container = document.querySelector<HTMLElement>('#view');
 const status = document.querySelector<HTMLElement>('#status');
@@ -13,13 +15,24 @@ const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'web
 
 try {
   const cylinder = createCylinder(startingTie.shape.radius, startingTie.shape.height);
-  const network = buildNetwork(startingTie);
-  const content = { cylinder, network, ropes: layRopes(network, cylinder) };
-  const view = await createView(container, content, {
-    forceWebGL,
-    onStopped: () => {
-      status.textContent = 'The graphics system stopped. Reload the page to continue.';
+  const prepare = (tie: Tie) => {
+    const network = buildNetwork(tie);
+    return { network, ropes: layRopes(network, cylinder) };
+  };
+  const view = await createView(
+    container,
+    { cylinder, ...prepare(startingTie) },
+    {
+      forceWebGL,
+      onStopped: () => {
+        status.textContent = 'The graphics system stopped. Reload the page to continue.';
+      },
     },
+  );
+  const range = { min: ROPE_THICKNESS.min * 10, max: ROPE_THICKNESS.max * 10 };
+  connectSlider('#thickness', range, (millimetres) => {
+    const { network, ropes } = prepare(createStartingTie(millimetres / 10));
+    view.setRopes(network, ropes);
   });
   status.textContent = `Drag to rotate, scroll to zoom · ${view.backend}`;
 } catch (error) {

@@ -46,6 +46,12 @@ export interface KnotStep {
   readonly slack?: number;
 }
 
+/**
+ * Strand diameters the app supports, in centimetres.
+ * Everything whose shape depends on the rope is tested at all three.
+ */
+export const ROPE_THICKNESS = { min: 0.4, mid: 1, max: 1.6 } as const;
+
 /** Width of a rope lying flat. */
 export function ropeWidth(rope: RopeSpec): number {
   return rope.strands * rope.thickness;
