@@ -282,8 +282,18 @@ export const REEF_KNOT_OBJECT: Place[] = [
   [-0.4, 0.42, true],
 ];
 
-/** Each knot with the number of times it crosses itself. */
-export const CLASSICAL: Readonly<Record<string, { line: Place[]; own: number }>> = {
+export interface Classical {
+  readonly line: Place[];
+  /** How often it crosses itself as drawn. */
+  readonly own: number;
+  /**
+   * The fewest it can cross itself, where that is less. The second crossing of a munter hitch can
+   * slide over the blue ropes until nothing is left in its loop. It is the same knot without it.
+   */
+  readonly fewest?: number;
+}
+
+export const CLASSICAL: Readonly<Record<string, Classical>> = {
   'overhand knot': { line: OVERHAND, own: 3 },
   'overhand knot around the blue ropes': { line: OVERHAND_BLUE, own: 3 },
   'figure-eight': { line: FIGURE_EIGHT, own: 4 },
@@ -292,7 +302,7 @@ export const CLASSICAL: Readonly<Record<string, { line: Place[]; own: number }>>
   'clove hitch around the object': { line: CLOVE_HITCH_OBJECT, own: 2 },
   'cow hitch': { line: COW_HITCH, own: 2 },
   'cow hitch around the object': { line: COW_HITCH_OBJECT, own: 4 },
-  'munter hitch': { line: MUNTER_HITCH, own: 2 },
+  'munter hitch': { line: MUNTER_HITCH, own: 2, fewest: 1 },
   'munter hitch around the object': { line: MUNTER_HITCH_OBJECT, own: 2 },
   'reef knot around the object': { line: REEF_KNOT_OBJECT, own: 6 },
 };

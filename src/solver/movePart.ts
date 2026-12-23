@@ -127,7 +127,7 @@ export function movePart(
     if (shorter) {
       // Something can lie inside the fold. It would suddenly be crossed.
       const other = solverFor(shorter.laid);
-      if (other.current().crossings.length === solver.current().crossings.length) {
+      if (countCrossings(other.current()) === countCrossings(solver.current())) {
         solver = other;
         ({ laid, place } = shorter);
       }
@@ -149,6 +149,9 @@ export function movePart(
   }
   return result(false, false);
 }
+
+const countCrossings = ({ crossings }: Pick<Laid, 'crossings'>) =>
+  crossings.filter((c) => !c.idle).length;
 
 /**
  * Takes out the rope that the held place has come back along, on either side of it. `at` and

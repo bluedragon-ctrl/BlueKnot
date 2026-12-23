@@ -25,8 +25,11 @@ export const TOUCHING = (strands.fixed + strands.loose) / 2;
 
 export const loose = (tying: Tying) => looseRope(tying.scene.network, 'P');
 export const ropeUsed = (tying: Tying) => routeLength(cylinder, loose(tying).route);
+/** Without those that mean nothing. */
 export const crossings = (tying: Tying) =>
-  loose(tying).crossings.map((c) => `${c.rope} ${c.under ? 'under' : 'over'}`);
+  loose(tying)
+    .crossings.filter((c) => !c.idle)
+    .map((c) => `${c.rope} ${c.under ? 'under' : 'over'}`);
 export const line = (tying: Tying, rope: string) =>
   tying.scene.lines.find((l) => l.rope === rope) as RopeLine;
 export const toPoints = ({ points }: RopeLine): Vec3[] =>

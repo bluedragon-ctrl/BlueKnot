@@ -10,8 +10,8 @@ import type { Vec3 } from '../src/model/geometry.ts';
 export interface Picture {
   readonly label: string;
   readonly scene: Scene;
-  /** The picture shows the place where the knot is in this scene. */
-  readonly around: Scene;
+  /** The picture shows the place where the knot is in this scene, or this place. */
+  readonly around: Scene | Vec3;
 }
 
 /** Size of a close-up, in pixels, and how much of the object it shows, in centimetres. */
@@ -60,7 +60,7 @@ async function saveRow(browser: Browser, base: string, path: string, pictures: r
   await page.goto(`${base}pictures.html`);
   const items = pictures.map(({ label, scene, around }) => ({
     label,
-    centre: middle(around),
+    centre: 'network' in around ? middle(around) : around,
     nodes: [...scene.network.nodes],
     ropes: [...scene.network.ropes],
     sections: scene.network.sections,

@@ -62,18 +62,16 @@ it('notices a knot that came undone', () => {
   expect(isStillTied(straight, classical('cow hitch'), 2)).toBe(false);
 });
 
-// A new press of Tighten spreads the rope points anew, too far apart for a tight knot. Crossings are
-// lost before it even starts to pull. See "Knots come undone" in the backlog.
-it.fails.each(['figure-eight', 'reef knot around the object'])(
-  'keeps a %s when Tighten is pressed again',
+it.each(['figure-eight', 'cow hitch around the object', 'reef knot around the object'])(
+  'keeps a %s through many short presses of Tighten',
   (name) => {
     const { line, own } = CLASSICAL[name] as (typeof CLASSICAL)[string];
-    const tying = startTying(0.4);
+    const tying = startTying(1);
     wrapAlong(tying, line);
     const before = howTied(tying.scene, cylinder);
-    tighten(tying, 5000, 5);
-    // It is lost right away, long before everything has come out.
-    tighten(tying, 20, 5);
-    expect(isStillTied(howTied(tying.scene, cylinder), before, own)).toBe(true);
+    for (let press = 0; press < 200; press++) {
+      if (tighten(tying, 1, 2).tight) break;
+      expect(isStillTied(howTied(tying.scene, cylinder), before, own)).toBe(true);
+    }
   },
 );

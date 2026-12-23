@@ -1,6 +1,6 @@
 {
   "name": "blueknot",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -15,6 +15,9 @@
     "test:browser": "playwright test",
     "report": "node tools/report.ts",
     "knots": "node tools/knots.ts",
+    "ropes3d": "node tools/ropes3d/run.ts",
+    "ropes3d:space": "node tools/ropes3d/space.ts",
+    "ropes3d:locked": "node tools/ropes3d/locked.ts",
     "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",

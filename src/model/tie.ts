@@ -165,6 +165,11 @@ export interface Crossing {
   readonly with?: number;
   /** True when the wrapped rope passes underneath. */
   readonly under: boolean;
+  /**
+   * One of two crossings that mean nothing: ropes lying almost along each other cross once more
+   * and back. It only says which rope is on top there.
+   */
+  readonly idle?: true;
 }
 
 /**
