@@ -585,12 +585,22 @@ export function createTightener(input: TightenInput): Tightener {
       return passage.under && !passage.blocked ? 'under' : 'over';
     };
     for (const knot of knots) {
-      const unders = meets.filter((m) => m.under && knot.ropes.includes(m.strand.rope));
+      const own = meets.filter((m) => knot.ropes.includes(m.strand.rope));
+      /**
+       * Rope on its way under the ropes of a knot stays beside the knot. Further from the crossing,
+       * this only holds when no other part close by goes over them, and so may lie on the knot.
+       */
+      const isUnderHere = (i: number) => {
+        const awayFrom = (m: Meet) => Math.abs(mix(travelled, m.at) - (travelled[i] as number));
+        if (own.some((m) => m.under && Math.abs(m.at - i) < 3)) return true;
+        const close = own.filter((m) => awayFrom(m) < knot.halfWidth + knot.halfHeight);
+        return close.length > 0 && close.every((m) => m.under);
+      };
       for (let i = 1; i < last; i++) {
         const depth = inside(knot, points, i);
         if (!depth) continue;
         const passes = passesKnot(knot, i, depth.x);
-        const under = passes === 'under' || unders.some((m) => Math.abs(m.at - i) < 3);
+        const under = passes === 'under' || isUnderHere(i);
         // Rope that lies on the knot already can slide along on top of it.
         const onTop =
           inside(knot, before, i) ||

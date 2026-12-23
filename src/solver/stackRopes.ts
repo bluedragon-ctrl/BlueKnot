@@ -23,6 +23,8 @@ const KNOT_EDGE = 0.5;
 /** Something ropes can lie on or under. Its points are never moved. */
 interface Layer {
   readonly rope: string | undefined;
+  /** Only for the front of a knot: the ropes it holds. */
+  readonly holds?: readonly string[];
   readonly points: Float64Array;
   readonly count: number;
   readonly strands: number;
@@ -172,6 +174,21 @@ export function possibleCrossings(
   );
 }
 
+/** The crossings of a loose rope as they can be laid, without those under a knot. */
+export function laidCrossings(line: RopeLine, network: Network, part: ShapePart): Crossing[] {
+  const rope = network.ropes.get(line.rope) as RopeSpec;
+  const along = line.along as Float64Array;
+  const stored = network.sections.find((s) => s.rope === line.rope && s.route)?.crossings ?? [];
+  return possibleCrossings(network, part, rope, stored, (at) => {
+    const index = along.findIndex((place) => place >= at);
+    const point = read(line.points, index < 0 ? along.length - 1 : index);
+    // As it lies on the surface, so that the answer is the same for a rope that was raised.
+    const { x, y, z } = part.normal(point);
+    const down = part.distance(point) - rope.thickness / 2;
+    return { x: point.x - x * down, y: point.y - y * down, z: point.z - z * down };
+  });
+}
+
 function asLayer(line: RopeLine, network: Network, part: ShapePart): Layer {
   const { strands, thickness } = network.ropes.get(line.rope) as RopeSpec;
   const { points } = line;
@@ -246,11 +263,7 @@ function addContacts(
 ): void {
   const along = line.along as Float64Array;
   const rope = network.ropes.get(line.rope) as RopeSpec;
-  const stored = network.sections.find((s) => s.rope === line.rope && s.route)?.crossings ?? [];
-  const crossings = possibleCrossings(network, part, rope, stored, (at) => {
-    const index = along.findIndex((place) => place >= at);
-    return read(line.points, index < 0 ? own.count - 1 : index);
-  });
+  const crossings = laidCrossings(line, network, part);
 
   const add = (index: number, lower: Layer, meeting: Meeting) => {
     const { piece, t, clearance } = meeting;
@@ -278,6 +291,11 @@ function addContacts(
     const point = read(own.points, i);
     const normal = part.normal(point);
     for (const lower of lowers) {
+      // On its way under a rope beside the knot that holds it, a rope only leans on the knot's edge.
+      const isBeside = lower.holds?.some((id) =>
+        isUnder(crossings, id, along[i] as number, undefined),
+      );
+      if (isBeside && !touchesKnot(network, part, rope, point)) continue;
       const touching = (own.thickness + lower.thickness) / 2;
       const passes = before.get(lower) ?? [];
       const offsets = offsetsTo.get(lower) as number[];
@@ -429,6 +447,7 @@ function knotFronts(network: Network, part: ShapePart): Layer[] {
         );
         return {
           rope: undefined,
+          holds: node.ropes,
           points,
           count: 3,
           strands: 1,
