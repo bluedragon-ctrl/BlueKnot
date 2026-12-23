@@ -6,30 +6,37 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.6.1. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Holding **Tighten** takes the slack out of it. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.7.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
 
-**Waiting for the user's review of tightening (0.6.0).** To try: a wrap, a hook around the blue ropes, and a hand-tied knot. Known weak points:
+**Waiting for the user's review of blue ropes giving way (0.7.0).** To try:
 
+- Go over both blue ropes and back under them with Shift, then hold Tighten until the section is taut.
+- The same, but let go of Tighten while the section is still opening. Then drag the yellow end away: the section opens further, and more rope is laid once it is taut.
+- Turn back between the two blue ropes, so that only the nearer one is hooked.
+- Drag the yellow end back around the hook. The section closes.
+
+Known weak points:
+
+- The section has a sharp corner at the hook, like a direct pull.
+- When two blue ropes are hooked together, both stop as soon as one of them is taut. With thick rope the other still has up to about 1.4 cm to spare.
+- A place the user pulled before tightening stays where it is, so a hook close to it can hardly open the section.
+- Pulling a hooked section by hand afterwards ignores the hook. The red rope stays, and only its height adapts.
 - Hand-tied knots stay visibly open, and look like broken beads from about 6 mm. The two reasons are under "Rope problems" below.
 - Where a hook is close to a blue knot, the knot stops it, so the rope keeps a corner there.
-- A hook around only one of two blue ropes that touch has no room between them, so it probably overlaps the other one. Not tested yet.
 - Each press starts from the rope as it lies, so several presses can get a little further than one.
 
-Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, and now the tightening speed (25 cm per second, 2 cm for a click).
+Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
 
-## Next: blue ropes give way (0.7.0)
+## Next: single ropes (0.8.0)
 
-Start after the review. Tightening or dragging a hooked red rope pulls the blue section open. This replaces the planned hooked rope.
+Start after the review. Choose for each rope whether it is single or doubled.
 
-- [ ] While tightening, a hook pushes back on the blue rope. The section it holds opens like a direct pull, until its slack is used up.
-- [ ] The opening is a result of the tighten step and is not stored as a pull. A direct pull on the same section still works.
-- [ ] Dragging the end of a hooked, tight rope pulls the section too.
-- [ ] A hook between two blue ropes that touch parts them.
-- [ ] Tests at all three thicknesses: the section opens, stops when taut, over and under stay, no jump on release, replay gives the same result.
+- [ ] A control for the number of strands. Proposed: one switch for the blue ropes and one for the red rope, kept until reset. Changing it rebuilds the tie from its steps, like the thickness slider.
+- [ ] Knots, starting positions and room beside other ropes follow the number of strands. `ropeWidth` in `model/tie.ts` gives the width already. `createStartingTie` assumes doubled ropes.
+- [ ] Tests at all three thicknesses for knots, pulls, hooks, tightening and giving way, with single ropes and with single and doubled mixed.
+- [ ] Look at all combinations on screen. The tie format, solver and drawing allow one strand, but it was never tried.
 
-To solve on the way: `tighten.ts` treats blue ropes as fixed lines, and `settle.ts` moves blue sections without knowing the red one. They have to run together, or take turns until both rest. Decide what happens to a tightened red rope when a blue section is pulled later. Now it stays, and only its height adapts.
-
-Rope off the surface, with gravity, only if still needed. Add a depth key only if turning the view is not enough. **Stop for review.**
+**Stop for review.**
 
 ## Rope problems
 
@@ -47,25 +54,24 @@ Found in a review of the rope code. Not planned into a version yet.
 
 Order may change after each review.
 
-1. **Single ropes.** Choose for each rope whether it is single or doubled. The tie format, solver and drawing already allow one strand, but there is no control for it and only doubled ropes are tested. Test knots, hooks and tightening with single ropes, and with single and doubled mixed.
-2. **Pull one strand of a doubled rope.** Take a single strand between two knots and open it away from its partner. A doubled rope is one band in the solver now, so a section has to be able to split into two strands that meet again at the knots. Needs ropes that push each other aside, from "blue ropes give way". Comes before saving, because it changes the tie format.
+1. **Pull one strand of a doubled rope.** Take a single strand between two knots and open it away from its partner. A doubled rope is one band in the solver now, so a section has to be able to split into two strands that meet again at the knots. Ropes that push each other aside exist since 0.7.0, in `solver/givingWay.ts`. Comes before saving, because it changes the tie format.
    - Decided: point at the strand to choose it, zooming in when the rope is thin. The strand lights up before it is taken.
    - Decided: knots do not pass rope from one strand to the other. Each strand has its own extra length between the knots, so pulling one leaves the other alone. Proposed: the same limit as a section has now, so it still goes taut.
    - Decided: a "Single strand" switch next to "Mirror pulls", off at first, so both strands are pulled as now. Proposed: S as its shortcut, and mirroring pulls the matching strand on the other side.
    - Open: whether the loose red rope can be split. Proposed: not at first, as its strands have no second knot to meet at.
-3. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
-4. **Tune the feel.**
+2. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
+3. **Tune the feel.**
    - Let rope slide through the held point. Now it stays at the same place along the rope, so pulling up or down goes taut early.
    - Round the sharp corner at the held point.
    - Try softer following near the limit. Adjust the starting slack.
    - Decide between Space, the right button and automatic turning at the edge.
    - Click a crossing to swap over and under afterwards.
    - Light the side facing the camera. The back of the object is dark while wrapping.
-5. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
-6. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
-7. **Save and load.** In the browser, plus export and import as a file.
-8. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
-9. **Feel review.** Decide: continue, tune more, or change the approach.
+4. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
+5. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
+6. **Save and load.** In the browser, plus export and import as a file.
+7. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
+8. **Feel review.** Decide: continue, tune more, or change the approach.
 
 ## Later
 
@@ -80,7 +86,8 @@ Order may change after each review.
 - Default rope thickness: 6 mm now, about 10 mm suggested.
 - Rope colour: blue for contrast now. Natural jute instead?
 - Is the simple three-turn knot good enough for the prototype?
-- Should a pulled rope push its neighbour aside, instead of stopping at it?
+- Should a rope pulled by hand push its neighbour aside, instead of stopping at it? A tightened hook does since 0.7.0.
+- Should a hook be able to move a place that was pulled by hand?
 
 ## Small things
 
@@ -90,7 +97,7 @@ Order may change after each review.
 - The "graphics system stopped" message has never been triggered in a test.
 - Not tested yet: Firefox, Safari, touch, pen.
 - With a long tightened rope, each step of the thickness slider takes up to half a second.
-- A wrapped rope does not hold the ropes under it. They can still be pulled, and the wrap rises over them.
+- A wrapped rope only holds the ropes it is hooked on, and only while tightening. Afterwards they can be pulled, and the wrap rises over them.
 - Knot tests cover two doubled ropes on one cylinder size. Add cases for new shapes.
 
 ## Good to know
@@ -100,6 +107,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.7.0: a hooked rope pulls blue sections open, when tightened or dragged by its end. Crossings close to the end of a tightened rope, or against a knot, no longer change from under to over
 - 0.6.1: blue ropes pulled the same way no longer overlap, and no longer jump on release
 - 0.6.0: tightening the loose rope. Ropes in tight hooks no longer lift off the surface
 - 0.5.0: passing under ropes with Shift

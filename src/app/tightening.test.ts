@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { SurfacePosition } from '../model/geometry.ts';
+import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
 import { ROPE_THICKNESS } from '../model/tie.ts';
 import { distanceBetween } from '../solver/route.ts';
 import {
   crossings,
   cylinder,
+  flat,
   HOOK,
-  line,
   loose,
   ON_TOP,
   ropeUsed,
@@ -40,10 +40,15 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     tighten(tying);
     expect(crossings(tying)).toEqual(before);
     expect(before).toEqual(['R over', 'L over', 'L under', 'R under']);
-    // The left blue rope is centred one strand left of the middle.
-    const left = Math.min(...toPoints(line(tying, 'P')).map((p) => p.x));
-    expect(left).toBeLessThan(-2.3 * thickness);
-    expect(left).toBeGreaterThan(-3.6 * thickness);
+    // How far it reaches past the left blue rope, which gives way. Touching is two strands.
+    const blue = toPoints(flat(tying, 'L'));
+    const past = toPoints(flat(tying, 'P')).flatMap((p) => {
+      const away = blue.map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
+      const nearest = blue[away.indexOf(Math.min(...away))] as Vec3;
+      return p.x < nearest.x ? [Math.min(...away)] : [];
+    });
+    expect(Math.max(...past)).toBeGreaterThan(1.3 * thickness);
+    expect(Math.max(...past)).toBeLessThan(2.6 * thickness);
   });
 
   it('lets a loop that only lies on top slide away', () => {
@@ -56,10 +61,12 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     expect(ropeUsed(tying)).toBeLessThan(straight * 1.03);
   });
 
-  it('leaves the blue ropes where they were along the surface', () => {
-    const tying = make(HOOK);
-    const flat = tying.scene.flat.slice(0, 2).map((l) => l.points);
-    tighten(tying);
-    expect(tying.scene.flat.slice(0, 2).map((l) => l.points)).toEqual(flat);
+  it('leaves the blue ropes where they were when nothing is hooked on them', () => {
+    for (const places of [WRAP, ON_TOP]) {
+      const tying = make(places);
+      const blue = tying.scene.flat.slice(0, 2).map((l) => l.points);
+      tighten(tying);
+      expect(tying.scene.flat.slice(0, 2).map((l) => l.points)).toEqual(blue);
+    }
   });
 });

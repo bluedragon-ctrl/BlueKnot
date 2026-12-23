@@ -159,6 +159,40 @@ test('tightens the loose rope while the button is held', async ({ page }, testIn
   expect(errors).toEqual([]);
 });
 
+test('a hooked rope pulls the blue ropes open when tightened', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  // Over both blue ropes, and back under them.
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  await page.mouse.move(546, 270, { steps: 8 });
+  await page.mouse.move(400, 270, { steps: 12 });
+  await page.keyboard.down('Shift');
+  await page.mouse.move(400, 325, { steps: 6 });
+  await page.mouse.move(560, 325, { steps: 14 });
+  await page.keyboard.up('Shift');
+  await page.mouse.move(580, 380, { steps: 6 });
+  await expect(status).toContainText('rope left');
+  await page.mouse.up();
+  await page.mouse.move(850, 200);
+  /** Columns with blue rope just below the hook. */
+  const blue = async () => {
+    const row = await coloursAt(page, 430, 325, 140);
+    return row.flatMap(([red = 0, , b = 0], x) => (b - red > 30 ? [430 + x] : []));
+  };
+  const before = Math.max(...(await blue()));
+  await page.screenshot({ path: testInfo.outputPath('hooked.png') });
+
+  await page.getByRole('button', { name: 'Tighten' }).hover();
+  await page.mouse.down();
+  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 120_000 });
+  await page.mouse.up();
+  await page.mouse.move(850, 200);
+  await expect.poll(async () => Math.max(...(await blue()))).toBeGreaterThan(before + 8);
+  await page.screenshot({ path: testInfo.outputPath('opened.png') });
+  expect(errors).toEqual([]);
+});
+
 test('the right button rotates over a rope', async ({ page }, testInfo) => {
   await open(page, testInfo.project.metadata);
   const status = page.locator('#status');

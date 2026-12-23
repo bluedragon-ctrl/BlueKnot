@@ -8,8 +8,8 @@ import { meet, sameStretch, touchesKnot } from './stackRopes.ts';
 
 /** While dragging, a crossing can shift this far between two moves, in places along the path. */
 const SHIFT = 8;
-/** An end this close behind a crossing, in places, is still touching the rope it crossed. */
-const JUST_CROSSED = 4;
+/** An end this close behind a crossing, in centimetres, is still touching the rope it crossed. */
+const JUST_CROSSED = 10.5;
 
 export interface CrossingUpdate {
   /** Ropes lying flat, including the dragged one. */
@@ -18,6 +18,8 @@ export interface CrossingUpdate {
   readonly part: ShapePart;
   readonly rope: string;
   readonly previous: readonly Crossing[];
+  /** Number of places the path had then. */
+  readonly previousCount: number;
   /** Number of places at the start of the path that did not change. */
   readonly unchanged: number;
   /** What the user wants now. */
@@ -37,12 +39,18 @@ export function updateCrossings(update: CrossingUpdate): {
   /** The user wants to go under, but a knot is in the way. */
   readonly blocked: boolean;
 } {
-  const { lines, network, part, rope, previous, unchanged, under, changed } = update;
+  const { lines, network, part, rope, previous, previousCount, unchanged, under, changed } = update;
   const line = lines.find((l) => l.rope === rope);
   const spec = network.ropes.get(rope) as RopeSpec;
   if (!line?.along) throw new Error(`Rope "${rope}" has no loose end`);
   const kept = previous.filter((c) => c.at < unchanged);
-  const old = previous.filter((c) => c.at >= unchanged);
+  // The changed part runs to the end, now and before. Places can lie much closer together in one
+  // of them, as they do after tightening.
+  const count = line.along.at(-1) as number;
+  const scale = previousCount > unchanged ? (count - unchanged) / (previousCount - unchanged) : 1;
+  const old = previous
+    .filter((c) => c.at >= unchanged)
+    .map((c) => ({ ...c, at: unchanged + (c.at - unchanged) * scale }));
 
   const found = findCrossings(line, lines, part, spec, unchanged);
   // The closest pairs belong together. What is left over is new.
@@ -59,11 +67,10 @@ export function updateCrossings(update: CrossingUpdate): {
   }
   const active: Crossing[] = found.map((now) => ({ ...now, under: choice.get(now) ?? under }));
 
-  const last = line.along.length - 1;
-  const end = line.along[last] as number;
+  const crossedFrom = placeBeforeEnd(line, JUST_CROSSED);
   for (const touch of findTouches(line, lines, part, network)) {
     const crossed = [...kept, ...active].some(
-      (c) => c.at > end - JUST_CROSSED && shift(c, { ...touch, at: c.at }) < SHIFT,
+      (c) => c.at > crossedFrom && shift(c, { ...touch, at: c.at }) < SHIFT,
     );
     if (crossed) continue;
     const before = old.find((c) => shift(c, touch) < SHIFT && !used.has(c));
@@ -74,6 +81,16 @@ export function updateCrossings(update: CrossingUpdate): {
     (c) => c.under && c.rope !== rope && touchesKnot(network, part, spec, pointAt(line, c.at)),
   );
   return { crossings: [...kept, ...active], blocked };
+}
+
+/** The place along the path this far before its end, in centimetres. */
+function placeBeforeEnd(line: RopeLine, distance: number): number {
+  const along = line.along as Float64Array;
+  let i = along.length - 1;
+  for (let left = distance; i > 0 && left > 0; i--) {
+    left -= length(subtract(read(line, i), read(line, i - 1)));
+  }
+  return along[i] as number;
 }
 
 type Place = Omit<Crossing, 'under'>;

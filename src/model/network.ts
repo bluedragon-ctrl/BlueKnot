@@ -58,6 +58,20 @@ export interface Network {
   readonly sections: readonly Section[];
   /** At most one for each section, with mirrored pulls written out. */
   readonly pulls: readonly Pull[];
+  /** Sections held open by a tightened rope. The solver works these out. */
+  readonly openings?: readonly Opening[];
+}
+
+/** A section as a hooked rope left it when it was tightened. A result, never stored in a tie. */
+export interface Opening {
+  readonly rope: string;
+  readonly between: readonly [from: string, to: string];
+  /** x, y, z of each point of the section, with both ends. */
+  readonly points: Float64Array;
+  /** The user's pull on this section at that time. A different one replaces the opening. */
+  readonly pull: Pull | undefined;
+  /** Place along the tightened rope's path after which it no longer holds this section. */
+  readonly until: number;
 }
 
 /** A step that cannot be carried out. The tie is valid up to the step before it. */
@@ -169,8 +183,11 @@ export function buildNetwork(tie: Tie): Network {
       return;
     }
     if (!(after >= 0)) throw new StepError(step.id, 'a path cannot continue before the start');
-    const next: LooseChange = { kind: 'continue', after, path, crossings };
-    change({ changes: [...(last.changes ?? []), next], laidEnd: last.laidEnd ?? before });
+    const next: LooseChange[] = [{ kind: 'continue', after, path, crossings }];
+    if (step.tighten !== undefined) {
+      next.push({ kind: 'tighten', amount: step.tighten, pulls: [...pulls.values()] });
+    }
+    change({ changes: [...(last.changes ?? []), ...next], laidEnd: last.laidEnd ?? before });
   };
 
   const tighten = (step: TightenStep) => {
