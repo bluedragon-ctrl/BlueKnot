@@ -133,8 +133,11 @@ export interface TightenState {
 
 /** Pulling slack out of a loose rope, from pressing the button to letting go. */
 export interface Tightening {
-  /** Takes out up to `amount` more, in centimetres, with a limited amount of work. */
-  advance(amount: number): TightenState;
+  /**
+   * Takes out up to `amount` more, in centimetres, with a limited amount of work. In 3D, where the
+   * work runs ahead of what is shown, no more than `most` is taken out in all.
+   */
+  advance(amount: number, most?: number): TightenState;
   /** Stores the result as a step. */
   finish(): void;
 }
@@ -523,8 +526,8 @@ export function createTying(
       show({ network, flat: lying, lines: stackRopes(network, part, lying) });
     };
     return {
-      advance(more) {
-        const next = pulling.advance(more);
+      advance(more, most) {
+        const next = pulling.advance(more, most);
         if (next && next !== last) {
           last = next;
           const loose = lowerRopes(input, lifted, next.strands, false);

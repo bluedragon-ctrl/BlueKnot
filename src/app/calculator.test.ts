@@ -60,6 +60,20 @@ describe('tightening in the worker', () => {
     expect(worker.pulls).toEqual([2, 3.1]);
   });
 
+  it('never asks for more than the most, however many pictures pass', () => {
+    const { pulling, worker } = start();
+    // A click: two centimetres at most. The worker is slow, and pictures go by.
+    pulling.advance(1.25, 2);
+    pulling.advance(1.25, 2);
+    pulling.advance(1.25, 2);
+    worker.answer(1.25);
+    expect(worker.pulls).toEqual([1.25, 2]);
+    pulling.advance(1.25, 2);
+    worker.answer(2);
+    pulling.advance(1.25, 2);
+    expect(worker.pulls.filter((amount) => amount > 2)).toEqual([]);
+  });
+
   it('asks for nothing more once the rope is tight, or when stopped', () => {
     const tight = start();
     tight.pulling.advance(2);

@@ -31,7 +31,9 @@ export function connectTightening(
     if (!active) return;
     const seconds = Math.min(Math.max((time - active.time) / 1000, 0), LONGEST_FRAME);
     active.time = time;
-    const state = active.tightening.advance(SPEED * seconds);
+    // After a click, the worker may not go on past what a click takes out.
+    const most = active.held ? undefined : CLICK;
+    const state = active.tightening.advance(SPEED * seconds, most);
     active.amount = state.amount;
     onState(state);
     const isEnough = !active.held && active.amount >= CLICK;
