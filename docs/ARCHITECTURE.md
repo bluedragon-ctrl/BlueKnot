@@ -187,7 +187,7 @@ Current limits:
 - Held are the ends, pins, and the loop of a slipped knot, found as described below. Knots do not lock by themselves yet.
 - The result is stored in the network as places in space (`InSpace`), one for each place of the path, and as openings of the blue ropes. Stacking leaves both alone. Dragging the end or moving a part keeps the places that did not change. New and moved rope lies on the surface as before, comes down gently from the rest, and is lifted again by the next press.
 - Dragging the end does not pull blue ropes in this mode. Only the button does.
-- `app/calculator.ts` runs it in a Web Worker (`ropeWorker.ts`), so that the picture never waits. The worker gets as much time as the last picture took. Changing the thickness, the strands or the switch works everything out there as well, while the old ropes are shown.
+- `app/calculator.ts` runs it in a Web Worker (`ropeWorker.ts`), so that the picture never waits. The worker works in stretches of about one picture's time, and starts the next as soon as it answers, as long as more rope is wanted. Changing the thickness, the strands or the switch works everything out there as well, while the old ropes are shown. These results are kept, so going back to a thickness or a choice of strands is immediate.
 
 **Tightening as lines**, the older way, is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still, except sections it is hooked on.
 

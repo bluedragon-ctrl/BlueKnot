@@ -41,20 +41,20 @@ Pictures, always both ways side by side:
 
 ### Time
 
-Measured in the app from version 0.13.0, in Chrome on the development computer, with doubled ropes. Tighten was held from the loose knot until nothing more came out.
+Doubled ropes, from the loose knot until nothing more comes out, at the app's 25 cm of rope a second. Measured with the app's own code in the desktop app's browser on the development computer, at 30 pictures a second.
 
-| Knot | Takes |
-|---|---|
-| Overhand knot, 10 mm | 5.2 s |
-| Figure-eight, 10 mm | 5.7 s |
-| Clove hitch, 16 mm | 8.0 s |
-| Figure-eight, 4 mm | 10.6 s |
-| Clove hitch, 4 mm | 13.2 s |
+| Knot | 0.13.0 | 0.13.1 |
+|---|---|---|
+| Overhand knot, 10 mm | 6.1 s | 5.2 s |
+| Figure-eight, 10 mm | 6.8 s | 5.9 s |
+| Clove hitch, 16 mm | 9.4 s | 5.1 s |
+| Figure-eight, 4 mm | 10.8 s | 6.9 s |
+| Clove hitch, 4 mm | 13.9 s | 6.9 s |
 
-- About the first second of it is the rope growing to its thickness.
-- The calculation runs in a Web Worker, so the picture stays at 60 per second. Drawing takes up to 15 ms of each in 95% of pictures, and at most 50 ms.
-- Pressing again on a tight knot ends after 0.6 to 1.5 s.
-- Large knots of thin rope take longest: up to about 50 s in the table of all knots, where many are worked out at the same time.
+- The calculation runs in a Web Worker, so the picture never waits for it.
+- Rope never comes out faster than 25 cm a second, so long knots of thick rope gain less from a faster solver.
+- Large knots of thin rope take longest.
+- Changing the thickness or single and doubled ropes works every press out again. Going back is immediate.
 
 ## How it works
 
@@ -91,7 +91,7 @@ It follows the rules for solvers: no random numbers, clock or angle functions.
 
 Speed is something to work on, and no reason to give up on this. In the order I would try it:
 
-1. Done: calculate beside the drawing, in a Web Worker, so that the picture never waits. And look for pairs only when strands really moved, which saved a quarter.
+1. Done: calculate beside the drawing, in a Web Worker, so that the picture never waits, and keep that worker busy. Look for pairs only when strands really moved, which saved a quarter. Make nothing anew while looking, which halved the time it takes. It is still the largest part, then pushing strands apart.
 2. **Fewer points in free rope.** Only bends and contacts need close points. Most points of a long rope lie in straight parts.
 3. **Skip what rests.** Locked knots and ropes far from the hand need no calculation at all.
 4. **Fewer pairs.** Two strands of a doubled rope touch all along, which makes most of the pairs.
