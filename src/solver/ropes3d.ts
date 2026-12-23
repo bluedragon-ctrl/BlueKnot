@@ -126,6 +126,8 @@ const CLOSE = 1.25;
 const LEAST_PULL = 0.3;
 const MOST_PULL = 20;
 const PULL_CHANGE = 2;
+/** Centre lines nearer than this, in centimetres, have no direction between them. */
+const SAME_PLACE = 1e-9;
 /** Rope between two touching places of a knot is locked with them if it is shorter, in thicknesses. */
 const LOCK_GAP = 4;
 /** Why a point stays: it is held, or belongs to a locked knot. */
@@ -159,6 +161,11 @@ export class Ropes {
   private free: Uint8Array;
   /** Points that are held, or that belong to a locked knot. */
   private stays: Uint8Array;
+  /**
+   * For each stretch with limited length, at its first point: how strongly it pulled last, or 0. It
+   * is kept by point, as points are numbered again when some are left out.
+   */
+  private pulls: Float64Array;
   /** Where points that stay go while rope grows. */
   private goals: Float64Array;
   /** Points that lately touched rope from elsewhere in the same knot. */
@@ -199,6 +206,7 @@ export class Ropes {
     this.z = new Float64Array(total * 3);
     this.goals = new Float64Array(total * 3);
     this.stays = new Uint8Array(total);
+    this.pulls = new Float64Array(total);
     let first = 0;
     inputs.forEach((input, i) => {
       const line = lines[i] as Float64Array;
@@ -240,7 +248,6 @@ export class Ropes {
 
   private prepare(total: number) {
     this.total = total;
-    const pulls = new Map(this.stretches.map(({ first, pull }) => [first, pull]));
     this.stretches = [];
     this.strands.forEach((strand, s) => {
       const { first, count, fixed } = strand;
@@ -255,7 +262,7 @@ export class Ropes {
           const factor = { main: size(), one: size(), two: size() };
           const rests = this.stays[start] === LOCKED && this.stays[i] === LOCKED;
           const { limit } = strand;
-          const pull = limit === undefined ? 1 : (pulls.get(start) ?? LEAST_PULL);
+          const pull = limit === undefined ? 1 : this.pulls[start] || LEAST_PULL;
           const piece = { first: start, count: i - start + 1 };
           this.stretches.push({ ...piece, strand, rests, limit, pull, factor });
         }
@@ -264,6 +271,8 @@ export class Ropes {
     });
     this.margin = MARGIN * Math.min(...this.strands.map((s) => s.fullThickness));
     this.searched = new Float64Array(0);
+    // Only strands with a partner set these again, so others would keep what is left at their points.
+    this.ties.fill(0);
     this.findMates();
   }
 
@@ -466,6 +475,7 @@ export class Ropes {
         // Pulls harder as long as it is too long, and less when it has rope to spare.
         const over = lengthOf(z, first, count) / limit - 1;
         stretch.pull = Math.min(MOST_PULL, Math.max(LEAST_PULL, stretch.pull + over * PULL_CHANGE));
+        this.pulls[first] = stretch.pull;
       }
       // Rope close to a contact is held a little as well, so that the change is gradual.
       const last = first + count - 1;
@@ -507,10 +517,12 @@ export class Ropes {
       const c = p * 6;
       nearest(z, i, j, contact, c);
       const distance = contact[c + 5] as number;
-      if (distance < (room[i] as number)) room[i] = distance;
-      if (distance < (room[i + 1] as number)) room[i + 1] = distance;
-      if (distance < (room[j] as number)) room[j] = distance;
-      if (distance < (room[j + 1] as number)) room[j + 1] = distance;
+      // Strands through each other have no side to keep to, and have to be free to leave.
+      const near = distance < SAME_PLACE ? Number.POSITIVE_INFINITY : distance;
+      if (near < (room[i] as number)) room[i] = near;
+      if (near < (room[i + 1] as number)) room[i + 1] = near;
+      if (near < (room[j] as number)) room[j] = near;
+      if (near < (room[j + 1] as number)) room[j + 1] = near;
       const touching =
         ((strands[strandOf[i] as number] as Strand).thickness +
           (strands[strandOf[j] as number] as Strand).thickness) /
@@ -735,26 +747,31 @@ export class Ropes {
         const x = place(i * 3);
         const y = place(i * 3 + 1);
         const w = place(i * 3 + 2);
-        const seen: number[] = [];
+        // Rope is searched thousands of times here, so nothing is made anew for a single pair.
+        const a = i * 3;
+        const mx = (z[a] as number) + (z[a + 3] as number);
+        const my = (z[a + 1] as number) + (z[a + 4] as number);
+        const mw = (z[a + 2] as number) + (z[a + 5] as number);
+        let looked = 0;
         for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             for (let dw = -1; dw <= 1; dw++) {
               const h = hash(x + dx, y + dy, w + dw);
-              if (seen.includes(h)) continue;
-              seen.push(h);
+              // Two cells can share a list, which must be gone through only once.
+              let n = 0;
+              while (n < looked && SEEN[n] !== h) n++;
+              if (n < looked) continue;
+              SEEN[looked++] = h;
               for (let j = heads[h] as number; j >= 0; j = next[j] as number) {
                 const s = strandOf[j] as number;
                 const own = s === strandOf[i];
                 if (own && (passed[i] as number) - (passed[j + 1] as number) < bend) continue;
                 if (fixed && (strands[s] as Strand).fixed) continue;
                 // Most are too far away, which the middles of both pieces show already.
-                const [a, b] = [i * 3, j * 3];
-                const far = (axis: number) =>
-                  (z[a + axis] as number) +
-                  (z[a + axis + 3] as number) -
-                  (z[b + axis] as number) -
-                  (z[b + axis + 3] as number);
-                const [fx, fy, fw] = [far(0), far(1), far(2)];
+                const b = j * 3;
+                const fx = mx - (z[b] as number) - (z[b + 3] as number);
+                const fy = my - (z[b + 1] as number) - (z[b + 4] as number);
+                const fw = mw - (z[b + 2] as number) - (z[b + 5] as number);
                 if (fx * fx + fy * fy + fw * fw > 4 * cell * cell) continue;
                 nearest(z, i, j, SCRATCH, 0);
                 const touching = (thickness + (strands[s] as Strand).thickness) / 2;
@@ -820,6 +837,7 @@ export class Ropes {
         this.stays[to] = this.stays[i] as number;
         this.touched[to] = this.touched[i] as number;
         this.grips[to] = this.grips[i] as number;
+        this.pulls[to] = this.pulls[i] as number;
         for (let axis = 0; axis < 3; axis++) {
           this.z[to * 3 + axis] = this.z[i * 3 + axis] as number;
           this.goals[to * 3 + axis] = this.goals[i * 3 + axis] as number;
@@ -842,6 +860,8 @@ export const isIgnored = (a: Named, b: Named): boolean =>
   (a.ignores?.has(b.name) || b.ignores?.has(a.name)) ?? false;
 
 const SCRATCH = new Float64Array(6);
+/** The lists already gone through for one piece, out of its cell and those around it. */
+const SEEN = new Int32Array(27);
 
 /** A place on a smooth curve through the points, after point `i`. Straight lines would cut corners. */
 export function curve(
@@ -974,13 +994,47 @@ export function nearest(z: ArrayLike<number>, i: number, j: number, out: Float64
   const y = gy + ay * s - by * t;
   const w = gz + az * s - bz * t;
   const distance = Math.sqrt(x * x + y * y + w * w);
-  const by1 = 1 / (distance || 1);
-  out[o] = x * by1;
-  out[o + 1] = y * by1;
-  out[o + 2] = w * by1;
+  if (distance < SAME_PLACE) {
+    across(ax, ay, az, bx, by, bz, out, o);
+  } else {
+    const by1 = 1 / distance;
+    out[o] = x * by1;
+    out[o + 1] = y * by1;
+    out[o + 2] = w * by1;
+  }
   out[o + 3] = s;
   out[o + 4] = t;
   out[o + 5] = distance;
+}
+
+/** A direction across both pieces, or across the first when they run the same way. */
+function across(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  out: Float64Array,
+  o: number,
+) {
+  let x = ay * bz - az * by;
+  let y = az * bx - ax * bz;
+  let z = ax * by - ay * bx;
+  if (
+    x * x + y * y + z * z <=
+    1e-12 * (ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz)
+  ) {
+    // Across the first piece and the axis it is least along.
+    const sideways = Math.abs(ax) <= Math.abs(ay);
+    x = sideways ? 0 : -az;
+    y = sideways ? az : 0;
+    z = sideways ? -ay : ax;
+  }
+  const by1 = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+  out[o] = x * by1;
+  out[o + 1] = y * by1;
+  out[o + 2] = z * by1;
 }
 
 function clamp(value: number): number {

@@ -12,8 +12,11 @@ export interface Pulled {
 }
 
 export interface Pulling {
-  /** Asks for `more` rope, in centimetres, and returns the newest result there is, if any. */
-  advance(more: number): Pulled | undefined;
+  /**
+   * Asks for `more` rope, in centimetres, and returns the newest result there is, if any. In all,
+   * no more than `most` is asked for.
+   */
+  advance(more: number, most?: number): Pulled | undefined;
   stop(): void;
 }
 
@@ -40,9 +43,10 @@ export const calculateHere = (part: ShapePart): Calculator => ({
   startPull(strands) {
     const pull = createPull3D(strands, part);
     return {
-      advance(more) {
+      advance(more, most = Number.POSITIVE_INFINITY) {
         let rounds = 0;
-        pull.pull({ amount: pull.state.amount + more }, () => ++rounds >= ROUNDS);
+        const amount = Math.min(most, pull.state.amount + more);
+        pull.pull({ amount }, () => ++rounds >= ROUNDS);
         return { state: pull.state, strands: pull.strands() };
       },
       stop() {},
@@ -76,27 +80,39 @@ export function calculateBeside(
     startPull(strands) {
       const id = ++pulls;
       let last: Pulled | undefined;
-      let isWorking = false;
+      /** The amount it was asked for, while it works on that. */
+      let working: number | undefined;
       let wanted = 0;
       let before = performance.now();
+      let budget = BUDGET.min;
+      let most = Number.POSITIVE_INFINITY;
+      const pullTo = (amount: number) => {
+        working = amount;
+        wanted = 0;
+        ask({ kind: 'pull', id, amount, budget });
+      };
       receive = (reply) => {
         // An answer can still be on its way when the next pull starts.
         if (reply.kind !== 'pulled' || reply.id !== id) return;
-        isWorking = false;
+        const asked = working as number;
+        working = undefined;
         last = reply;
+        const { amount, tight } = reply.state;
+        const next = Math.min(most, Math.max(asked, amount + wanted));
+        // Waiting for the next picture would leave the worker idle for about half of the time.
+        if (!tight && amount < next) pullTo(next);
       };
       ask({ kind: 'take', shape, strands });
       return {
-        advance(more) {
+        advance(more, limit = Number.POSITIVE_INFINITY) {
+          most = limit;
           wanted += more;
           // Asked once for each picture, so this is how long a picture takes.
           const now = performance.now();
-          const budget = Math.min(Math.max(now - before, BUDGET.min), BUDGET.max);
+          budget = Math.min(Math.max(now - before, BUDGET.min), BUDGET.max);
           before = now;
-          if (!isWorking && !last?.state.tight) {
-            ask({ kind: 'pull', id, amount: (last?.state.amount ?? 0) + wanted, budget });
-            isWorking = true;
-            wanted = 0;
+          if (working === undefined && !last?.state.tight) {
+            pullTo(Math.min(most, (last?.state.amount ?? 0) + wanted));
           }
           return last;
         },

@@ -38,6 +38,13 @@ const run = (ropes: Ropes, rounds: number) => {
   for (let i = 0; i < rounds; i++) ropes.round(0.4);
 };
 
+/** A bow from one end to the other, bulging towards +y. */
+const bow = (y: number, z: number, bulge: number) =>
+  Array.from({ length: 41 }, (_, i) => {
+    const t = (i / 40) * 2 - 1;
+    return [t * 20, y + bulge * (1 - t * t), z];
+  }).flat();
+
 describe.each(Object.values(ROPE_THICKNESS))('strands %f cm thick', (thickness) => {
   it('hold each other in free space, without getting through', () => {
     const ropes = new Ropes(links(thickness), undefined);
@@ -76,6 +83,57 @@ describe.each(Object.values(ROPE_THICKNESS))('strands %f cm thick', (thickness) 
     const at = ropes.staying(1).indexOf(1);
     expect(points.slice(at * 3, at * 3 + 3)).toEqual(even.slice(60, 63));
     expect(lengthOf(points, 0, points.length / 3)).toBeLessThan(limit * 1.05);
+  });
+  it('leave a strand without a partner alone, however many points are left out', () => {
+    // Two strands of a doubled rope shorten, so the points after theirs are numbered again.
+    const ropes = new Ropes(
+      [
+        { name: 'p', partner: 'q', thickness, points: bow(0, 0, 25) },
+        { name: 'q', partner: 'p', thickness, points: bow(0, 3 * thickness, 25) },
+        { name: 'alone', thickness, points: bow(-40, 0, 0) },
+      ],
+      undefined,
+    );
+    const before = ropes.size;
+    run(ropes, 600);
+    expect(ropes.size).toBeLessThan(before * 0.9);
+    const points = ropes.points(2);
+    const aside = points.map((value, i) => [0, value + 40, value][i % 3] as number);
+    expect(Math.max(...aside.map(Math.abs))).toBeLessThan(1e-6);
+  });
+
+  it('keep to their length while another strand drops points', () => {
+    const [a, b] = links(thickness) as [StrandInput, StrandInput];
+    const even = resample(Float64Array.from(b.points), 60);
+    const limit = lengthOf(even, 0, 61);
+    const limited = { ...b, points: even, stays: new Uint8Array(61), limit };
+    // Far away, and listed first, so that its points are numbered before the others.
+    const far = { name: 'far', thickness, points: bow(200, 0, 60) };
+    const ropes = new Ropes([far, a, limited], undefined);
+    let longest = 0;
+    for (let i = 0; i < 1500; i++) {
+      ropes.round(0.4);
+      const points = ropes.points(2);
+      longest = Math.max(longest, lengthOf(points, 0, points.length / 3));
+    }
+    // The same margin as above, for the moment in which a loop meets the other one.
+    expect(longest).toBeLessThan(limit * 1.05);
+  });
+
+  it('come apart when they start exactly through each other', () => {
+    const line = (from: number[], to: number[]) =>
+      Array.from({ length: 41 }, (_, i) =>
+        from.map((value, axis) => value + (((to[axis] as number) - value) * i) / 40),
+      ).flat();
+    const ropes = new Ropes(
+      [
+        { name: 'a', thickness, points: line([-14, 0, 0], [14, 0, 0]) },
+        { name: 'b', thickness, points: line([0, 0, -14], [0, 0, 14]) },
+      ],
+      undefined,
+    );
+    run(ropes, 200);
+    expect(closest(ropes)).toBeGreaterThan(thickness * 0.95);
   });
 });
 

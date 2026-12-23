@@ -133,8 +133,11 @@ export interface TightenState {
 
 /** Pulling slack out of a loose rope, from pressing the button to letting go. */
 export interface Tightening {
-  /** Takes out up to `amount` more, in centimetres, with a limited amount of work. */
-  advance(amount: number): TightenState;
+  /**
+   * Takes out up to `amount` more, in centimetres, with a limited amount of work. In 3D, where the
+   * work runs ahead of what is shown, no more than `most` is taken out in all.
+   */
+  advance(amount: number, most?: number): TightenState;
   /** Stores the result as a step. */
   finish(): void;
 }
@@ -213,6 +216,13 @@ export function createTying(
   let busy = false;
   let lastDrag: DragRecord | undefined;
   const cache: LooseCache = new Map();
+  /**
+   * Where ropes are worked out beside the drawing, that takes long enough to keep the results of
+   * every thickness and number of strands. Each is stored by all it depends on.
+   */
+  const forgetOthers = () => {
+    if (!calculator.solve) cache.clear();
+  };
 
   const tieWith = (extra: readonly Step[]): Tie => {
     const tie = createStartingTie(thickness, strands);
@@ -516,8 +526,8 @@ export function createTying(
       show({ network, flat: lying, lines: stackRopes(network, part, lying) });
     };
     return {
-      advance(more) {
-        const next = pulling.advance(more);
+      advance(more, most) {
+        const next = pulling.advance(more, most);
         if (next && next !== last) {
           last = next;
           const loose = lowerRopes(input, lifted, next.strands, false);
@@ -625,7 +635,7 @@ export function createTying(
     },
     setThickness(value) {
       thickness = value;
-      cache.clear();
+      forgetOthers();
       rebuild();
     },
     setIn3D(value) {
@@ -635,7 +645,7 @@ export function createTying(
     },
     setStrands(choice) {
       strands = { ...strands, ...choice };
-      cache.clear();
+      forgetOthers();
       rebuild();
     },
     reset() {
