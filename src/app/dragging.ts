@@ -67,7 +67,7 @@ export function connectDragging(
   tying: Tying,
   part: ShapePart,
   { isMirrored, isUnder, isStopping, isPinning, isPaused, onMessage }: DraggingOptions,
-): void {
+): { readonly isHolding: boolean } {
   const { element } = view;
   let active: ActiveDrag | undefined;
   let hovered: string | undefined;
@@ -228,6 +228,9 @@ export function connectDragging(
       schedule(active);
     } else if (event.key === 'Escape' && event.type === 'keydown') {
       end(false);
+    } else if (event.code === 'KeyO' && event.type === 'keydown') {
+      // The switch flips at the same time, and the next picture reads it.
+      schedule(active);
     }
   };
 
@@ -250,6 +253,11 @@ export function connectDragging(
   window.addEventListener('keyup', onKey);
   // A key released in another window is never reported.
   window.addEventListener('blur', () => end(false));
+  return {
+    get isHolding() {
+      return active !== undefined;
+    },
+  };
 }
 
 interface GripLine {

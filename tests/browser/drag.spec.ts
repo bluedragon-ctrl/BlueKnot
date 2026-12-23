@@ -219,6 +219,40 @@ test('tightens the loose rope while the button is held', async ({ page }, testIn
   expect(errors).toEqual([]);
 });
 
+test('tightens the loose rope with the T key', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  const amount = async () =>
+    Number(/([\d.]+) cm tightened/.exec((await status.textContent()) ?? '')?.[1]);
+
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  for (const [x, y] of [
+    [546, 270],
+    [400, 270],
+    [400, 330],
+    [546, 340],
+  ] as const) {
+    await page.mouse.move(x, y, { steps: 10 });
+  }
+  await expect(status).toContainText('rope left');
+  // Nothing happens while the mouse holds a rope.
+  await page.keyboard.press('t');
+  await page.waitForTimeout(500);
+  await expect(status).toContainText('Esc to cancel');
+  await page.mouse.up();
+
+  await page.keyboard.press('t');
+  await expect.poll(amount).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(500);
+  expect(await amount()).toBeLessThan(5);
+
+  await page.keyboard.down('t');
+  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 120_000 });
+  await page.keyboard.up('t');
+  expect(errors).toEqual([]);
+});
+
 test('pins the loose rope, so that it stays when tightened', async ({ page }, testInfo) => {
   const errors = await open(page, testInfo.project.metadata);
   const status = page.locator('#status');
@@ -309,6 +343,47 @@ test('a hooked rope pulls the blue ropes open when tightened', async ({ page }, 
   await page.mouse.move(850, 200);
   await expect.poll(async () => Math.max(...(await blue()))).toBeGreaterThan(before + 8);
   await page.screenshot({ path: testInfo.outputPath('opened.png') });
+  expect(errors).toEqual([]);
+});
+
+test('lists the shortcuts, switches with O and returns to the starting view with H', async ({
+  page,
+}, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const list = page.getByRole('heading', { name: 'Shortcuts' });
+  await page.keyboard.press('?');
+  await expect(list).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('shortcuts.png') });
+  await page.keyboard.press('?');
+  await expect(list).toBeHidden();
+  await page.getByRole('button', { name: 'Shortcuts' }).click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+
+  await page.keyboard.press('o');
+  await expect(page.getByLabel('Stop at ropes')).toBeChecked();
+  await page.keyboard.press('o');
+  await expect(page.getByLabel('Stop at ropes')).not.toBeChecked();
+
+  // The blue ropes halfway between the upper two knots, as columns of the picture.
+  const blue = async () => {
+    const row = await coloursAt(page, 430, 290, 90);
+    return row.map(([red = 0, , b = 0]) => (b - red > 30 ? '#' : '.')).join('');
+  };
+  await page.mouse.move(850, 200);
+  await expect.poll(blue, { timeout: 60_000 }).toContain('#');
+  await page.waitForTimeout(1000);
+  const start = await blue();
+  await page.mouse.down();
+  await page.mouse.move(700, 250, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(blue, { timeout: 30_000 }).not.toBe(start);
+  // While the view is still coasting.
+  await page.keyboard.press('h');
+  await expect.poll(blue, { timeout: 30_000 }).toBe(start);
+  await page.waitForTimeout(1000);
+  expect(await blue()).toBe(start);
   expect(errors).toEqual([]);
 });
 

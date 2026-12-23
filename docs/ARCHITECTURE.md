@@ -316,13 +316,15 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Left-drag elsewhere, right-drag anywhere | Rotate |
 | Wheel | Zoom |
 | Shift while dragging the loose rope, or the "Go under" switch | Pass under the next rope instead of over it |
-| "Stop at ropes" switch | A moved part of the loose rope stops at ropes instead of passing them |
+| "Stop at ropes" switch, or O | A moved part of the loose rope stops at ropes instead of passing them |
 | Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
-| Hold the Tighten button | Take slack out of the loose rope. A click takes out about 2 cm |
+| Hold the Tighten button or T | Take slack out of the loose rope. A click or tap takes out about 2 cm. Dragging meanwhile rotates the view |
 | Esc while holding a rope | Cancel |
 | "Single blue ropes", "Single red rope" switches | One strand instead of two, until reset. The tie is worked out again from its steps |
 | M | Mirror pulls on or off |
 | R, or the Report problem button | Mark and save a problem |
+| H | Back to the starting view, unless a rope is held |
+| ?, or the Shortcuts button | Show or hide the list of shortcuts in `index.html`. Add new shortcuts there too |
 
 If the pointer leaves the object, the rope stays at the nearest visible edge. After rotating, dragging continues from where the rope is on screen.
 

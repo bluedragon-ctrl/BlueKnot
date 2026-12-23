@@ -39,6 +39,8 @@ export interface View {
   sightLine(at: ScreenPoint): { readonly eye: Vec3; readonly direction: Vec3 };
   /** Rotates the view as if dragged by this many pixels. */
   turn(dx: number, dy: number): void;
+  /** Turns and zooms back to how the view was at the start. */
+  resetView(): void;
 }
 
 export interface ViewContent {
@@ -118,6 +120,7 @@ export async function createView(
   controls.maxDistance = 300;
   // Keeps the camera above the floor, even fully zoomed out.
   controls.maxPolarAngle = Math.PI * 0.55;
+  controls.saveState();
 
   const resize = () => {
     const { clientWidth, clientHeight } = container;
@@ -200,6 +203,13 @@ export async function createView(
       position.phi = Math.min(Math.max(position.phi - dy * angle, 0.01), controls.maxPolarAngle);
       camera.position.setFromSpherical(position).add(controls.target);
       camera.lookAt(controls.target);
+    },
+    resetView() {
+      // Without this, a rotation that is still coasting would carry on from the start.
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = true;
+      controls.reset();
     },
   };
 }
