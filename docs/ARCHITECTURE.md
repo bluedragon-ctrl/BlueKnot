@@ -164,21 +164,30 @@ Ropes that push each other could swing back and forth for ever, so after 50 roun
 Current limits:
 
 - Nodes are fixed. Sliding knots, grip and tightness are not there yet.
-- Only pulled sections move. A pulled rope stops at its neighbour instead of pushing it aside.
+- When pulling by hand, only pulled sections move. A pulled rope stops at its neighbour instead of pushing it aside.
 - The held point stays at the same place along the rope, so rope does not slide through it.
 - There is no bend rule yet, so a pulled section has a sharp corner at the held point.
 
-**Wrapping** is geometric, in `src/solver/route.ts` and `stackRopes.ts`. The last 6 cm or so of a dragged rope swing freely. Rope further back stays where it was laid, as if it had full grip. Dragging back picks it up again. A wrapped rope lies on top of everything laid before it, including its own earlier turns, except at crossings stored as `under`. Whichever rope is on top is raised to rest on what is underneath. Nothing passes under a knot: there the rope goes over, and the app says so. A wrapped rope does not hold or push other ropes.
+**Wrapping** is geometric, in `src/solver/route.ts` and `stackRopes.ts`. The last 6 cm or so of a dragged rope swing freely. Rope further back stays where it was laid, as if it had full grip. Dragging back picks it up again. A wrapped rope lies on top of everything laid before it, including its own earlier turns, except at crossings stored as `under`. Whichever rope is on top is raised to rest on what is underneath. Nothing passes under a knot: there the rope goes over, and the app says so. A wrapped rope does not hold or push other ropes until it is tightened.
 
 `src/solver/crossings.ts` follows the crossings during a drag. Each one gets the user's choice when it appears and keeps it. Until the other rope is actually crossed, the choice can still change.
 
-**Tightening** is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still.
+**Tightening** is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still, except sections it is hooked on.
 
 - Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
 - Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
 - Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too.
 - If a crossing would still get lost, the rope there goes back and stays fixed for the rest of that press. This makes it less tight, but never unties it.
 - Hand-tied knots stay about one and a half rope widths open, because ropes lie in layers and every crossing needs its own place.
+
+**Giving way** is in `src/solver/givingWay.ts` and runs inside every round of tightening. When the rope is hooked on a section with slack, that section moves out of its way and straightens towards the knots.
+
+- The tightened rope always wins, until the section is taut. Then the section stops it.
+- All sections between the same two knots move together and push each other aside. They stop when the first of them is taut.
+- A place the user pulled does not move. The rope on each side of it has its own length.
+- The result is an **opening**: how those sections lie at the end. It belongs to the network, not to the tie, and is worked out again from the steps. A later direct pull on the section replaces it. It also ends when the hook is dragged back.
+
+Dragging the end of a rope that lies snugly in such a hook pulls the section too. The new rope is laid first, and then as much is drawn out again, so the rope does not get longer. Once the section is taut, the drag only lays more rope.
 
 `src/solver/looseRopes.ts` runs these steps in order and returns the resulting route, so laying, stacking and dragging do not need to know about tightening.
 
@@ -250,6 +259,7 @@ Rules:
 - A wrap's crossings look like `{ "rope": "L", "at": 12.4, "under": true }`. `at` is the place along the path: 12.4 lies between its 12th and 13th place. Where the rope meets itself, `with` gives the place on the earlier part. When ropes shift later, the nearest crossing with the same rope applies.
 - `{ "do": "tighten", "rope": "P", "amount": 12.5 }` takes that many centimetres out of the loose part, or fewer if it gets tight before. It uses the other ropes as they were at that step. Pulling them later does not tighten again.
 - A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed. Without `after`, a wrap replaces everything, including the tightening.
+- `tighten` on such a wrap is the rope, in centimetres, drawn out again after laying the path. It is set when dragging the end pulled a section, so one drag stays one step.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
@@ -293,6 +303,7 @@ Input uses pointer events, so mouse, pen and touch share one path. Hover must ne
 | Knots | Every knot at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
+| Giving way | A hooked section opens until taut, over and under stay, ropes do not overlap, no jump on release, replay gives the same |
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
 | Repeatability | Same steps twice give identical numbers; undo equals replay |
 | Release jump | Difference between the dragged and the settled result stays small |

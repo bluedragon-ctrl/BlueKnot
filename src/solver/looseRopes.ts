@@ -1,6 +1,6 @@
 import type { SurfacePosition } from '../model/geometry.ts';
-import type { LooseChange, Network, Section } from '../model/network.ts';
-import type { Crossing, Pull } from '../model/tie.ts';
+import type { LooseChange, Network, Opening, Section } from '../model/network.ts';
+import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import type { RopeLine } from './layRopes.ts';
 import { distanceBetween, type Route } from './route.ts';
@@ -10,10 +10,12 @@ import { createTightener } from './tighten.ts';
 export interface LooseRope {
   readonly route: Route;
   readonly crossings: readonly Crossing[];
+  /** Sections of other ropes that this one holds open since it was tightened. */
+  readonly openings?: readonly Opening[];
 }
 
-/** Works out the ropes that stay still, for the pulls made up to some step. */
-export type SettledRopes = (pulls: readonly Pull[]) => readonly RopeLine[];
+/** Works out how the other ropes lie, with the pulls and openings of the given network. */
+export type SettledRopes = (network: Network) => readonly RopeLine[];
 
 /** Results of earlier changes, so that a new step does not repeat all the work. */
 export type LooseCache = Map<string, LooseRope>;
@@ -33,11 +35,12 @@ export function resolveLooseRopes(
     const { rope, route, laidEnd, changes = [] } = section;
     if (!route || !laidEnd || changes.length === 0) continue;
     const laid = looseRope(network, rope);
+    const before = result;
     let loose: LooseRope = { ...laid, route: { ...laid.route, path: [...route, laidEnd] } };
     const keys = cacheKeys(network, section);
     changes.forEach((change, i) => {
       const key = keys[i] as string;
-      loose = cache.get(key) ?? carryOut(change, loose, rope, network, part, settledRopes);
+      loose = cache.get(key) ?? carryOut(change, loose, rope, before, part, settledRopes);
       cache.set(key, loose);
     });
     result = withLooseRope(result, rope, loose);
@@ -74,7 +77,11 @@ export function looseRope(network: Network, rope: string): LooseRope {
   const start = network.nodes.get(section?.from ?? '')?.at;
   const end = network.nodes.get(section?.to ?? '')?.at;
   if (!section?.route || !start || !end) throw new Error(`Rope "${rope}" has no loose end`);
-  return { route: { start, path: [...section.route, end] }, crossings: section.crossings ?? [] };
+  return {
+    route: { start, path: [...section.route, end] },
+    crossings: section.crossings ?? [],
+    openings: network.openings ?? [],
+  };
 }
 
 /** The same network with a loose rope laid differently. */
@@ -93,6 +100,7 @@ export function withLooseRope(network: Network, rope: string, loose: LooseRope):
   };
   return {
     ...network,
+    openings: loose.openings ?? [],
     nodes: new Map(network.nodes).set(end.id, { ...end, at }),
     sections: network.sections.map((s) => (s === old ? section : s)),
   };
@@ -118,15 +126,16 @@ export function renumber(crossings: readonly Crossing[], by: number): Crossing[]
 
 function carryOut(
   change: LooseChange,
-  { route, crossings }: LooseRope,
+  { route, crossings, openings = [] }: LooseRope,
   rope: string,
   network: Network,
   part: ShapePart,
   settledRopes: SettledRopes,
 ): LooseRope {
   if (change.kind === 'tighten') {
-    const others = settledRopes(change.pulls).filter((line) => !line.along);
-    const input = { network, part, rope, route, crossings, others };
+    const then = { ...network, pulls: change.pulls, openings };
+    const others = settledRopes(then).filter((line) => !line.along);
+    const input = { network: then, part, rope, route, crossings, others };
     return createTightener(input).tightenTo(change.amount);
   }
   let kept = 0;
@@ -140,7 +149,13 @@ function carryOut(
   return {
     route: { start: route.start, path: [...route.path.slice(0, kept), ...change.path] },
     crossings: [...crossings.filter((c) => c.at < kept), ...renumber(change.crossings, kept)],
+    openings: stillHeld(openings, kept),
   };
+}
+
+/** Sections still held when only the first places of a tightened path are kept. */
+export function stillHeld(openings: readonly Opening[], kept: number): readonly Opening[] {
+  return openings.every((o) => o.until < kept) ? openings : openings.filter((o) => o.until < kept);
 }
 
 function lengthOfPiece(part: ShapePart, { start, path }: Route, index: number): number {

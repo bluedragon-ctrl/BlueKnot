@@ -1,7 +1,7 @@
 /** Ropes tied as if by hand, for tests. */
 import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
-import type { RopeLine } from '../solver/layRopes.ts';
+import { pathLength, type RopeLine } from '../solver/layRopes.ts';
 import { looseRope } from '../solver/looseRopes.ts';
 import { distanceBetween, routeLength } from '../solver/route.ts';
 import { createTying, type Grip, type TightenState, type Tying } from './tying.ts';
@@ -106,3 +106,28 @@ export function tyingWith(thickness: number, places: readonly Place[]): Tying {
   wrap(tying, places);
   return tying;
 }
+
+/** A rope before those on top were raised over others. */
+export const flat = (tying: Tying, rope: string) =>
+  tying.scene.flat.find((l) => l.rope === rope) as RopeLine;
+export const upper = (line: RopeLine) => {
+  const section = line.sections.find((s) => s.from === 'k1');
+  if (!section) throw new Error('Section is missing');
+  return section;
+};
+export const sectionPoints = (tying: Tying, rope: string): Vec3[] => {
+  const line = flat(tying, rope);
+  return toPoints(line).slice(upper(line).first, upper(line).last + 1);
+};
+/** Rope the upper section has left before it is taut. */
+export const spare = (tying: Tying, rope: string) => {
+  const line = flat(tying, rope);
+  const { first, last, length } = upper(line);
+  return length - pathLength(line.points, first, last);
+};
+/** How far the upper section reaches to the right, in centimetres along the surface. */
+export const reach = (tying: Tying, rope: string) =>
+  Math.max(...sectionPoints(tying, rope).map((p) => Math.atan2(p.x, p.z) * 15));
+export const closest = (a: Vec3[], b: Vec3[]) =>
+  Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z))));
+export const copy = (tying: Tying) => tying.scene.lines.map((l) => l.points.slice());

@@ -1,23 +1,25 @@
 import type { SurfacePosition } from '../model/geometry.ts';
 import { buildNetwork, type Network } from '../model/network.ts';
 import { createStartingTie } from '../model/startingTie.ts';
-import type { Crossing, Pull, Step, Tie } from '../model/tie.ts';
+import type { Crossing, Pull, Step, Tie, WrapStep } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { updateCrossings } from '../solver/crossings.ts';
 import { layRopes, type RopeLine } from '../solver/layRopes.ts';
 import {
   type LooseCache,
+  type LooseRope,
   lengthOfPlaces,
   looseRope,
   rememberLooseRope,
   renumber,
   resolveLooseRopes,
+  stillHeld,
   withLooseRope,
 } from '../solver/looseRopes.ts';
+import { currentOpenings, settleNetwork, withOpenings } from '../solver/openings.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
-import { settle } from '../solver/settle.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
-import { createTightener } from '../solver/tighten.ts';
+import { canPull, createTightener, pullEnd } from '../solver/tighten.ts';
 
 /** What is on screen: the result of a tie's steps, possibly with an unfinished one. */
 export interface Scene {
@@ -43,6 +45,8 @@ export interface DragState {
     readonly under: boolean;
     /** The rope should go under, but a knot is in the way. */
     readonly blocked: boolean;
+    /** The rope is tight and pulls a section it is hooked on. */
+    readonly pulling: boolean;
   };
 }
 
@@ -108,10 +112,9 @@ export function createTying(
    */
   const solve = (extra: readonly Step[]) => {
     const built = buildNetwork(tieWith(extra));
-    const settled = (pulls: readonly Pull[]) =>
-      settle(built, part, layRopes(built, part), pulls).lines;
+    const settled = (network: Network) => settleNetwork(network, part).lines;
     const network = resolveLooseRopes(built, part, settled, cache);
-    const result = settle(network, part, layRopes(network, part), network.pulls);
+    const result = settleNetwork(network, part);
     const flat = result.lines;
     return { ...result, network, flat, lines: stackRopes(network, part, flat) };
   };
@@ -154,15 +157,20 @@ export function createTying(
   const startWrap = (grip: Grip & { kind: 'end' }): Drag => {
     const { rope } = grip;
     const total = scene.network.ropes.get(rope)?.length ?? 0;
-    // Only this rope moves, so the others can stay as they are.
-    const others = scene.flat;
-    const { network: base } = scene;
+    // The others stay as they are, unless this one holds them open.
+    let others = scene.flat;
+    let { network: base } = scene;
     const old = looseRope(base, rope);
     let { route, crossings }: { route: Route; crossings: readonly Crossing[] } = old;
     // Tightened places are not stored, so the new path only says what comes after them.
     const isTightened = steps.some((s) => s.do === 'tighten' && s.rope === rope);
+    const pulls =
+      isTightened &&
+      canPull({ network: base, part, rope, ...old, others: others.filter((l) => !l.along) });
+    const oldLength = routeLength(part, old.route);
     let wasUnder: boolean | undefined;
-    let step: Step | undefined;
+    let step: WrapStep | undefined;
+    let shownRope: LooseRope = old;
     return {
       grip,
       moveTo(target, under = false) {
@@ -175,16 +183,23 @@ export function createTying(
         let unchanged = 0;
         while (unchanged < path.length - 1 && path[unchanged] === before[unchanged]) unchanged++;
 
-        const uncrossed = withLooseRope(base, rope, { route, crossings: [] });
-        const flat = layRopes(uncrossed, part).map((line) =>
-          isLoose(uncrossed, line.rope) ? line : find(others, line.rope),
-        );
+        // Picking up a hook lets go of the ropes it held open.
+        const held = stillHeld(base.openings ?? [], unchanged);
+        if (held.length < (base.openings ?? []).length) {
+          base = { ...base, openings: held };
+          others = settleNetwork(base, part).lines;
+        }
+        const { openings = [] } = base;
+
+        const uncrossed = withLooseRope(base, rope, { route, crossings: [], openings });
+        const flat = flatRopes(uncrossed, part, others);
         const met = updateCrossings({
           lines: flat,
           network: uncrossed,
           part,
           rope,
           previous: crossings,
+          previousCount: before.length,
           unchanged,
           under,
           changed: wasUnder !== undefined && wasUnder !== under,
@@ -194,13 +209,36 @@ export function createTying(
         step = isTightened
           ? continued(part, `u${nextId}`, rope, old.route, { path, crossings })
           : { id: `u${nextId}`, do: 'wrap', rope, path, crossings };
-        const network = withLooseRope(base, rope, { route, crossings });
-        show({ network, flat, lines: stackRopes(network, part, flat) });
-        const left = Math.max(0, total - routeLength(part, route));
-        const wrap = { turns: routeTurns(route), left, under, blocked: met.blocked };
+        let shown: LooseRope = { route, crossings, openings };
+        const added = routeLength(part, route) - oldLength;
+        let pulling = false;
+        if (pulls && openings.length > 0 && added > 0) {
+          const fixed = others.filter((line) => !line.along);
+          const pulled = pullEnd(
+            { network: base, part, rope, route, crossings, others: fixed },
+            added,
+          );
+          if (pulled.amount > 0) {
+            shown = pulled;
+            step = { ...step, tighten: pulled.amount };
+            pulling = pulled.canGive;
+          }
+        }
+        shownRope = shown;
+        const network = withLooseRope(base, rope, shown);
+        const lying = shown.route === route ? flat : flatRopes(network, part, others);
+        show({ network, flat: lying, lines: stackRopes(network, part, lying) });
+        const left = Math.max(0, total - routeLength(part, shown.route));
+        const turns = routeTurns(shown.route);
+        const wrap = { turns, left, under, blocked: met.blocked, pulling };
         return { taut: dragged.taut, settled: true, wrap };
       },
-      finish: () => commit(step),
+      finish() {
+        if (step?.tighten !== undefined) {
+          rememberLooseRope(buildNetwork(tieWith([step])), rope, shownRope, cache);
+        }
+        commit(step);
+      },
       cancel: rebuild,
     };
   };
@@ -218,9 +256,7 @@ export function createTying(
         if (next.amount > amount) {
           amount = next.amount;
           const network = withLooseRope(base, rope, next);
-          const flat = layRopes(network, part).map((line) =>
-            isLoose(network, line.rope) ? line : find(others, line.rope),
-          );
+          const flat = flatRopes(network, part, others);
           show({ network, flat, lines: stackRopes(network, part, flat) });
         }
         const { route, tight } = next;
@@ -269,7 +305,7 @@ function continued(
   rope: string,
   old: Route,
   { path, crossings }: { path: Route['path']; crossings: readonly Crossing[] },
-): Step {
+): WrapStep {
   let kept = 0;
   while (kept < path.length - 1 && path[kept] === old.path[kept]) kept++;
   return {
@@ -283,6 +319,14 @@ function continued(
     ),
     after: lengthOfPlaces(part, old, kept),
   };
+}
+
+/** The loose ropes as laid, and the others as they were, except where they are held open. */
+function flatRopes(network: Network, part: ShapePart, others: readonly RopeLine[]) {
+  const lines = layRopes(network, part).map((line) =>
+    isLoose(network, line.rope) ? line : find(others, line.rope),
+  );
+  return withOpenings(lines, currentOpenings(network));
 }
 
 function isLoose(network: Network, rope: string): boolean {

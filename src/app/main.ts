@@ -40,6 +40,7 @@ function describeDrag(message: DragMessage): string {
     wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
     wrap?.blocked && 'No room under a knot, going over',
     wrap && !wrap.blocked && (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
+    wrap?.pulling && 'Pulling the blue rope',
     taut && 'Taut: no more rope',
     !settled && 'The ropes did not come to rest',
     'Hold Space to rotate, Esc to cancel',

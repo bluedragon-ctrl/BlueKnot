@@ -14,6 +14,11 @@ const SAME_CROSSING = 10;
 /** Ropes count as stacked when none has to rise by more than this, in centimetres. */
 const STILL = 1e-4;
 const MAX_ROUNDS = 50;
+/**
+ * A rope can be this many strands inside a knot's edge and still pass under a rope there. A hook
+ * pulled tight against a knot rests on that edge, and must not change sides.
+ */
+const KNOT_EDGE = 0.5;
 
 /** Something ropes can lie on or under. Its points are never moved. */
 interface Layer {
@@ -145,7 +150,7 @@ export function touchesKnot(
       normal,
     );
     const sideways = length({ x: away.x, y: 0, z: away.z });
-    const room = ropeWidth(rope) / 2;
+    const room = ropeWidth(rope) / 2 - KNOT_EDGE * thickness;
     return Math.abs(away.y) < 1.5 * thickness + room && sideways < half + thickness + room;
   });
 }

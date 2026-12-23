@@ -83,6 +83,11 @@ export interface WrapStep {
    * `crossings` then count from there, and a negative `with` counts back into what stayed.
    */
   readonly after?: number;
+  /**
+   * Only with `after`: centimetres taken out again after laying the path. Set when the end of a
+   * tight, hooked rope was dragged, which pulls what it is hooked on.
+   */
+  readonly tighten?: number;
 }
 
 /** Pulls slack out of the loose part of a rope. Its end stays where it is. */
