@@ -14,4 +14,11 @@ export interface ShapePart {
    * edge, so that something dragged past the edge stays there.
    */
   lookAt(eye: Vec3, direction: Vec3): SurfacePosition;
+
+  /**
+   * A point's place on a flat map of the surface. `across` starts again after each whole number.
+   * Only good for seeing which lines cross: distances on the map are not real ones. Unlike
+   * `toSurface`, it gives the same numbers in every browser, so solver steps can use it.
+   */
+  toMap(point: Vec3): { readonly across: number; readonly up: number };
 }

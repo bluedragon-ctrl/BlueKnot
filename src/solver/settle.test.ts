@@ -4,6 +4,7 @@ import { buildNetwork } from '../model/network.ts';
 import { createStartingTie } from '../model/startingTie.ts';
 import { type Pull, ROPE_THICKNESS } from '../model/tie.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
+import { bendRadius } from './bend.ts';
 import { layRopes, pathLength, type RopeLine } from './layRopes.ts';
 import { settle } from './settle.ts';
 
@@ -136,8 +137,11 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const { first, length } = section(left);
     const knot = points(startL)[first] as Vec3;
     const reach = Math.sqrt((length / 2) ** 2 - 10 ** 2);
+    const rope = { id: 'L', strands: 2, thickness, length } as const;
     const expected = Math.atan2(knot.x, knot.z) * fromAxis - reach;
-    expect(opening(left, fromAxis)).toBeCloseTo(expected, 1);
+    // The bend is round, which takes a little more rope than the sharp corner in this triangle.
+    expect(opening(left, fromAxis)).toBeGreaterThan(expected - 0.01);
+    expect(opening(left, fromAxis)).toBeLessThan(expected + 0.05 * bendRadius(rope));
   });
 
   it('opens wider the further it is pulled', () => {

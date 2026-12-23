@@ -1,6 +1,8 @@
 /** Ropes tied as if by hand, for tests. */
 import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
+import { ROPE_THICKNESS } from '../model/tie.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
+import { cross, length, subtract } from '../shapes/vector.ts';
 import { pathLength, type RopeLine } from '../solver/layRopes.ts';
 import { looseRope } from '../solver/looseRopes.ts';
 import { distanceBetween, routeLength } from '../solver/route.ts';
@@ -131,3 +133,26 @@ export const reach = (tying: Tying, rope: string) =>
 export const closest = (a: Vec3[], b: Vec3[]) =>
   Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z))));
 export const copy = (tying: Tying) => tying.scene.lines.map((l) => l.points.slice());
+
+/** Pieces where one strand of a doubled rope runs backwards, drawn beside the centre line. */
+export function folds(line: RopeLine, thickness: number): number {
+  const centre = toPoints(line);
+  let count = 0;
+  for (const side of [-0.5, 0.5]) {
+    const strand = centre.map((p, i) => {
+      const next = centre[Math.min(i + 1, centre.length - 1)] as Vec3;
+      const across = cross(cylinder.normal(p), subtract(next, centre[Math.max(i - 1, 0)] as Vec3));
+      const by = (side * thickness) / length(across);
+      return { x: p.x + across.x * by, y: p.y + across.y * by, z: p.z + across.z * by };
+    });
+    for (let i = 1; i < centre.length; i++) {
+      const own = subtract(strand[i] as Vec3, strand[i - 1] as Vec3);
+      const along = subtract(centre[i] as Vec3, centre[i - 1] as Vec3);
+      if (own.x * along.x + own.y * along.y + own.z * along.z <= 0) count++;
+    }
+  }
+  return count;
+}
+
+/** Sizes between the usual three as well, because hand-tied knots react to small differences. */
+export const BEND_SIZES = [ROPE_THICKNESS.min, 0.6, ROPE_THICKNESS.mid, 1.3, ROPE_THICKNESS.max];

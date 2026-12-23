@@ -2,6 +2,7 @@ import type { Vec3 } from '../model/geometry.ts';
 import type { Network, Opening } from '../model/network.ts';
 import type { RopeSpec } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
+import { bendRadius } from './bend.ts';
 import { pathLength, type RopeLine } from './layRopes.ts';
 import {
   type ActiveSection,
@@ -11,6 +12,7 @@ import {
   keepOutside,
   keepSides,
   type Neighbours,
+  roundBends,
   straighten,
 } from './sections.ts';
 
@@ -95,10 +97,21 @@ export function createGivingWay(
       const heldIndex = pull
         ? section.first + Math.min(Math.max(Math.round(pull.at * count), 1), count - 1)
         : -1;
-      const lift = (network.ropes.get(line.rope) as RopeSpec).thickness / 2;
+      const spec = network.ropes.get(line.rope) as RopeSpec;
+      const lift = spec.thickness / 2;
+      const radius = bendRadius(spec);
       const pulled = slackOf(line.rope, from, to) > 0;
       return [
-        { rope: line.rope, points: line.points, section, lift, pulled, heldIndex, pinned: true },
+        {
+          rope: line.rope,
+          points: line.points,
+          section,
+          lift,
+          radius,
+          pulled,
+          heldIndex,
+          pinned: true,
+        },
       ];
     });
     if (!sections.some((s) => s.pulled)) return;
@@ -215,7 +228,8 @@ export function createGivingWay(
       if (moving.length === 0) return;
       for (let n = 0; n < PUSHES; n++) {
         pushHooks();
-        for (const { neighbours } of moving) {
+        for (const { neighbours, sections } of moving) {
+          for (const s of sections) if (s.pulled) roundBends(s, MAX_MOVE, n % 2 === 1);
           for (const pair of neighbours) keepSides(pair, part);
           for (const pair of neighbours) keepOrder(pair, part);
         }

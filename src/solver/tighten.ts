@@ -3,6 +3,7 @@ import type { Network, Opening } from '../model/network.ts';
 import { type Crossing, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
+import { bendRadius, keepRound, spreadEvenly } from './bend.ts';
 import { createGivingWay } from './givingWay.ts';
 import { pathLength, type RopeLine } from './layRopes.ts';
 import { between, distanceBetween, type Route } from './route.ts';
@@ -16,17 +17,14 @@ const MAX_MOVE = 0.15;
 const MAX_PUSH = 0.12;
 /** Above 1 points overshoot a little, which straightens long stretches in far fewer rounds. */
 const OVERSHOOT = 1.7;
+/** Sharp bends are opened this often in a round, as each time can sharpen another a little. */
+const BENDS = 3;
 /** Pairs this much further apart than touching are looked at, so the list lasts some rounds. */
 const MARGIN = 2.5;
 /** The list of close pairs is renewed after points have moved this far. */
 const LIST_LASTS = 0.4;
 /** A crossing can shift this far in one round, in points along both ropes together. */
 const SHIFT = 8;
-/**
- * On a curved surface, pieces that share a point do not meet exactly when looking down on it.
- * Crossings this far past the end of a piece count too, so that none is missed there.
- */
-const EDGE = 0.03;
 /** Crossings this close, in points along both ropes together, may be the same one. */
 const SAME = 6;
 /**
@@ -128,6 +126,7 @@ export function createTightener(input: TightenInput): Tightener {
   const last = count - 1;
   const lift = spec.thickness / 2;
   const width = ropeWidth(spec);
+  const radius = bendRadius(spec);
   const stretch = sameStretch(spec.thickness);
 
   const others = input.others.map((line) => ({ ...line, points: line.points.slice() }));
@@ -165,6 +164,7 @@ export function createTightener(input: TightenInput): Tightener {
   const before = new Float64Array(points.length);
   const frozen = new Uint8Array(count);
   frozen[0] = frozen[last] = 1;
+  const isLoose = (i: number) => !frozen[i];
 
   const measure = () => {
     for (let i = 1; i < count; i++) {
@@ -198,36 +198,37 @@ export function createTightener(input: TightenInput): Tightener {
   const isSeparate = (strand: Strand, i: number, k: number) =>
     !strand.own || (travelled[i] as number) - (travelled[k + 1] as number) > stretch;
 
+  /**
+   * Finds where the rope crosses strands, looking down on the surface.
+   *
+   * Every piece is compared on the same flat map, with the ends of neighbouring pieces treated
+   * alike. So lines that touch or run along each other are never counted once too often or too
+   * little, which would look like a crossing that can slip off.
+   */
   const findMeets = (): Omit<Meet, 'under'>[] => {
     const found: Omit<Meet, 'under'>[] = [];
-    for (let i = 0; i < last; i++) {
-      let from: Vec3 | undefined;
-      for (const strand of strands) {
+    const mine = mapPoints(points, part);
+    for (const strand of strands) {
+      const theirs = strand.own ? mine : mapPoints(strand.points, part);
+      for (let i = 0; i < last; i++) {
         for (const k of strand.near[i] as number[]) {
           if (!isSeparate(strand, i, k)) continue;
-          from ??= read(points, i);
-          const step = subtract(read(points, i + 1), from);
-          const a = subtract(read(strand.points, k), from);
-          const piece = subtract(read(strand.points, k + 1), read(strand.points, k));
-          const normal = part.normal(from);
-          const area = dot(cross(step, piece), normal);
-          if (area === 0) continue;
-          const mine = dot(cross(a, piece), normal) / area;
-          const theirs = dot(cross(a, step), normal) / area;
-          if (mine < -EDGE || mine > 1 + EDGE || theirs < -EDGE || theirs > 1 + EDGE) continue;
-          const side = area > 0 ? -1 : 1;
-          found.push({ strand, at: i + mine, with: k + theirs, side });
+          const from = sideOf(theirs, k, mine, i);
+          const to = sideOf(theirs, k, mine, i + 1);
+          if (from >= 0 === to >= 0) continue;
+          const start = sideOf(mine, i, theirs, k);
+          const end = sideOf(mine, i, theirs, k + 1);
+          if (start >= 0 === end >= 0) continue;
+          found.push({
+            strand,
+            at: i + from / (from - to),
+            with: k + start / (start - end),
+            side: to >= 0 ? 1 : -1,
+          });
         }
       }
     }
-    // Rope cannot cross the same place twice the same way without coming back in between. Such
-    // pairs are one crossing, found on two neighbouring pieces.
-    const single: Omit<Meet, 'under'>[] = [];
-    for (const meet of found.sort((a, b) => a.at - b.at)) {
-      const before = single.findLast((m) => shiftBetween(m, meet) < SAME);
-      if (before?.side !== meet.side) single.push(meet);
-    }
-    return single;
+    return found.sort((a, b) => a.at - b.at);
   };
 
   /** Nearest place of each separate pass of a strand along point `i`. */
@@ -464,6 +465,32 @@ export function createTightener(input: TightenInput): Tightener {
     }
   };
 
+  /**
+   * Ropes lying almost along each other can cross back and forth where they cross once. Such new
+   * pairs of crossings right beside a known one mean nothing.
+   */
+  const findGrazing = (
+    found: readonly Omit<Meet, 'under'>[],
+    known: ReadonlyMap<Omit<Meet, 'under'>, boolean>,
+  ) => {
+    const grazing = new Set<Omit<Meet, 'under'>>();
+    const isBeside = (now: Omit<Meet, 'under'>) =>
+      [...known.keys()].some((other) => shiftBetween(now, other) < SAME);
+    for (const now of found) {
+      if (known.has(now) || grazing.has(now)) continue;
+      const partner = found.find(
+        (other) =>
+          other !== now &&
+          !known.has(other) &&
+          !grazing.has(other) &&
+          other.side !== now.side &&
+          shiftBetween(now, other) < SAME,
+      );
+      if (partner && (isBeside(now) || isBeside(partner))) grazing.add(now).add(partner);
+    }
+    return grazing;
+  };
+
   /** Follows each crossing into the next round. Returns those that vanished but may not. */
   const follow = (old: readonly Meet[], locked: ReadonlySet<Meet>) => {
     const found = findMeets();
@@ -480,8 +507,9 @@ export function createTightener(input: TightenInput): Tightener {
     }
     // New crossings come in pairs, and both lie the same way as the rope around them.
     const fresh = new Map<Omit<Meet, 'under'>, boolean>();
+    const grazing = findGrazing(found, chosen);
     for (const now of found) {
-      if (chosen.has(now)) continue;
+      if (chosen.has(now) || grazing.has(now)) continue;
       const partner = [...fresh.keys()].find(
         (other) => other.side !== now.side && shiftBetween(now, other) < SHIFT,
       );
@@ -498,9 +526,9 @@ export function createTightener(input: TightenInput): Tightener {
       }
       fresh.set(now, partner ? (fresh.get(partner) as boolean) : under);
     }
-    const meets = found.map(
-      (now): Meet => ({ ...now, under: chosen.get(now) ?? fresh.get(now) ?? false }),
-    );
+    const meets = found
+      .filter((now) => !grazing.has(now))
+      .map((now): Meet => ({ ...now, under: chosen.get(now) ?? fresh.get(now) ?? false }));
 
     const lost: Meet[] = [];
     const gone = old.filter((was) => !kept.has(was));
@@ -522,7 +550,11 @@ export function createTightener(input: TightenInput): Tightener {
       // A loop with nothing in it just disappears.
       const loop = was.strand.own ? was.at - was.with : Number.POSITIVE_INFINITY;
       const spacing = (travelled[last] as number) / last;
-      if (loop * spacing < 1.5 * stretch && !locked.has(was)) continue;
+      const isInLoop = (at: number) => at > was.with && at < was.at;
+      const holds = old.some(
+        (m) => m !== was && (isInLoop(m.at) || (m.strand.own && isInLoop(m.with))),
+      );
+      if (loop * spacing < 1.5 * stretch && !holds && !locked.has(was)) continue;
       lost.push(was);
     }
     return { meets, lost };
@@ -615,6 +647,11 @@ export function createTightener(input: TightenInput): Tightener {
     });
     // Whatever could not give way far enough stops the rope.
     for (const hook of hooks) keepHooked(hook);
+    for (let n = 0; n < BENDS; n++) {
+      const backwards = (round + n) % 2 === 0;
+      keepRound(points, 0, last, radius, isLoose, MAX_PUSH, backwards);
+      spreadEvenly(points, 0, last, isLoose, backwards);
+    }
     for (let i = 1; i < last; i++) keepOutside(i);
 
     total = measure();
@@ -800,6 +837,28 @@ function findTurns(meets: readonly Meet[]): Turn[] {
     if (second && second.side !== first.side) turns.push({ first, second });
   }
   return turns;
+}
+
+/** Points on the flat map of the surface: across and up in turn. */
+function mapPoints(points: Float64Array, part: ShapePart): Float64Array {
+  const map = new Float64Array((points.length / 3) * 2);
+  for (let i = 0; i < points.length / 3; i++) {
+    const { across, up } = part.toMap(read(points, i));
+    map[i * 2] = across;
+    map[i * 2 + 1] = up;
+  }
+  return map;
+}
+
+/** Which side of a piece of line a point is on, on the map: positive is left. */
+function sideOf(line: Float64Array, piece: number, points: Float64Array, index: number): number {
+  const x = line[piece * 2] as number;
+  const y = line[piece * 2 + 1] as number;
+  // The shorter way round.
+  const around = (across: number) => across - x - Math.round(across - x);
+  const dx = around(line[piece * 2 + 2] as number);
+  const dy = (line[piece * 2 + 3] as number) - y;
+  return dx * ((points[index * 2 + 1] as number) - y) - dy * around(points[index * 2] as number);
 }
 
 type Triangle = readonly [Meet, Meet, Meet];
