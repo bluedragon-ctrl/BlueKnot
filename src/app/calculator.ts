@@ -76,14 +76,25 @@ export function calculateBeside(
     startPull(strands) {
       const id = ++pulls;
       let last: Pulled | undefined;
-      let isWorking = false;
+      /** The amount it was asked for, while it works on that. */
+      let working: number | undefined;
       let wanted = 0;
       let before = performance.now();
+      let budget = BUDGET.min;
+      const pullTo = (amount: number) => {
+        working = amount;
+        wanted = 0;
+        ask({ kind: 'pull', id, amount, budget });
+      };
       receive = (reply) => {
         // An answer can still be on its way when the next pull starts.
         if (reply.kind !== 'pulled' || reply.id !== id) return;
-        isWorking = false;
+        const asked = working as number;
+        working = undefined;
         last = reply;
+        const { amount, tight } = reply.state;
+        // Waiting for the next picture would leave the worker idle for about half of the time.
+        if (!tight && (amount < asked || wanted > 0)) pullTo(Math.max(asked, amount + wanted));
       };
       ask({ kind: 'take', shape, strands });
       return {
@@ -91,12 +102,10 @@ export function calculateBeside(
           wanted += more;
           // Asked once for each picture, so this is how long a picture takes.
           const now = performance.now();
-          const budget = Math.min(Math.max(now - before, BUDGET.min), BUDGET.max);
+          budget = Math.min(Math.max(now - before, BUDGET.min), BUDGET.max);
           before = now;
-          if (!isWorking && !last?.state.tight) {
-            ask({ kind: 'pull', id, amount: (last?.state.amount ?? 0) + wanted, budget });
-            isWorking = true;
-            wanted = 0;
+          if (working === undefined && !last?.state.tight) {
+            pullTo((last?.state.amount ?? 0) + wanted);
           }
           return last;
         },
