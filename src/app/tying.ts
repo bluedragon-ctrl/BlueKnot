@@ -71,6 +71,18 @@ export interface Drag {
   cancel(): void;
 }
 
+/** Everything that went into one drag, so that it can be repeated exactly. */
+export interface DragRecord {
+  /** The tie before the drag, as it was then. */
+  readonly tie: Tie;
+  readonly grip: Grip;
+  readonly at: number;
+  readonly mirror: boolean;
+  readonly moves: readonly { readonly to: SurfacePosition; readonly under: boolean }[];
+  /** False when the drag was cancelled. */
+  readonly kept: boolean;
+}
+
 export interface TightenState {
   /** Rope taken out since the button was pressed, in centimetres. */
   readonly amount: number;
@@ -90,6 +102,12 @@ export interface Tightening {
 
 export interface Tying {
   readonly scene: Scene;
+  /** All steps so far, without an unfinished one. */
+  readonly tie: Tie;
+  /** The last finished or cancelled drag since the last reset. */
+  readonly lastDrag: DragRecord | undefined;
+  /** A rope is being dragged or tightened. */
+  readonly busy: boolean;
   setThickness(thickness: number): void;
   reset(): void;
   /** `at` is the place along the section, from 0 to 1. */
@@ -104,33 +122,39 @@ const FURTHEST = 0.45;
 /** Rounds of tightening in one go, which keeps the picture moving on slow computers. */
 const TIGHTEN_ROUNDS = 12;
 
-/** Holds the tie being made, and turns drags into steps. */
+/**
+ * Works out how the ropes of a tie lie. Always starts from the laid ropes, also during a drag.
+ * Starting from the last picture would be faster, but ropes pushing each other could then rest
+ * elsewhere and jump on release.
+ */
+export function solveTie(tie: Tie, part: ShapePart, cache: LooseCache) {
+  const built = buildNetwork(tie);
+  const settled = (network: Network) => settleNetwork(network, part).lines;
+  const network = resolveLooseRopes(built, part, settled, cache);
+  const result = settleNetwork(network, part);
+  const flat = result.lines;
+  return { ...result, network, flat, lines: stackRopes(network, part, flat) };
+}
+
+/** Holds the tie being made, and turns drags into steps. `startSteps` continues an earlier tie. */
 export function createTying(
   part: ShapePart,
   startThickness: number,
   onChange: (scene: Scene) => void,
+  startSteps: readonly Step[] = [],
 ): Tying {
   let thickness = startThickness;
-  let steps: readonly Step[] = [];
-  let nextId = 1;
+  let steps = startSteps;
+  let nextId = steps.length + 1;
+  let busy = false;
+  let lastDrag: DragRecord | undefined;
   const cache: LooseCache = new Map();
 
   const tieWith = (extra: readonly Step[]): Tie => {
     const tie = createStartingTie(thickness);
     return { ...tie, steps: [...tie.steps, ...steps, ...extra] };
   };
-  /**
-   * Always starts from the laid ropes, also during a drag. Starting from the last picture would be
-   * faster, but ropes pushing each other could then rest elsewhere and jump on release.
-   */
-  const solve = (extra: readonly Step[]) => {
-    const built = buildNetwork(tieWith(extra));
-    const settled = (network: Network) => settleNetwork(network, part).lines;
-    const network = resolveLooseRopes(built, part, settled, cache);
-    const result = settleNetwork(network, part);
-    const flat = result.lines;
-    return { ...result, network, flat, lines: stackRopes(network, part, flat) };
-  };
+  const solve = (extra: readonly Step[]) => solveTie(tieWith(extra), part, cache);
 
   let scene: Scene = solve([]);
   const show = (next: Scene) => {
@@ -313,6 +337,7 @@ export function createTying(
     const loose = looseRope(base, rope);
     const tightener = createTightener({ network: base, part, rope, ...loose, others: fixed });
     let amount = 0;
+    busy = true;
     return {
       advance(more) {
         const next = tightener.tightenTo(amount + more, TIGHTEN_ROUNDS);
@@ -327,6 +352,7 @@ export function createTying(
         return { amount, turns: routeTurns(route), left, tight };
       },
       finish() {
+        busy = false;
         if (amount === 0) return;
         const step: Step = { id: `u${nextId}`, do: 'tighten', rope, amount };
         // Working it out from the step gives the same result, which the tests check.
@@ -341,9 +367,44 @@ export function createTying(
     };
   };
 
+  /** Notes what happens in a drag, for a problem report. */
+  const recorded = (drag: Drag, grip: Grip, at: number, mirror: boolean): Drag => {
+    const tie = tieWith([]);
+    const moves: { to: SurfacePosition; under: boolean }[] = [];
+    busy = true;
+    const end = (kept: boolean) => {
+      busy = false;
+      lastDrag = { tie, grip, at, mirror, moves, kept };
+    };
+    return {
+      grip: drag.grip,
+      moveTo(to, under = false) {
+        moves.push({ to, under });
+        return drag.moveTo(to, under);
+      },
+      finish() {
+        end(true);
+        drag.finish();
+      },
+      cancel() {
+        end(false);
+        drag.cancel();
+      },
+    };
+  };
+
   return {
     get scene() {
       return scene;
+    },
+    get tie() {
+      return tieWith([]);
+    },
+    get lastDrag() {
+      return lastDrag;
+    },
+    get busy() {
+      return busy;
     },
     setThickness(value) {
       thickness = value;
@@ -352,12 +413,16 @@ export function createTying(
     },
     reset() {
       steps = [];
+      lastDrag = undefined;
       cache.clear();
       rebuild();
     },
     startDrag(grip, at, mirror) {
-      if (grip.kind === 'part') return startMove(grip);
-      return grip.kind === 'end' ? startWrap(grip) : startPull(grip, at, mirror);
+      const start = () => {
+        if (grip.kind === 'part') return startMove(grip);
+        return grip.kind === 'end' ? startWrap(grip) : startPull(grip, at, mirror);
+      };
+      return recorded(start(), grip, at, mirror);
     },
     startTightening,
   };
