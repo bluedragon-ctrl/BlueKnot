@@ -22,6 +22,11 @@ import { findThreaded, mapPoints, sideOf } from './tighten.ts';
  * other otherwise. The solver then lets it grow, while blue rope lying on it rises.
  */
 const THIN = 0.2;
+/**
+ * Distance between the points of newly laid rope, in centimetres. It is no more than the thinnest
+ * rope has once grown. Closer points make growing slower.
+ */
+const LAID_SPACING = DEFAULTS.spacing * 2 * THIN;
 /** Other browsers may place points differently by less than this, in centimetres. */
 const ROUNDING = 1e-9;
 /** Another rope closer than this, in thicknesses from centre to centre, is touched. */
@@ -147,7 +152,7 @@ export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
       if (before !== undefined) {
         const free = line.slice(before * 3, ((range[0] as number) + 1) * 3);
         const between = isLaid
-          ? spread(smoothKnown(free, own.space?.known.subarray(before)), DEFAULTS.spacing * THIN)
+          ? spread(smoothKnown(free, own.space?.known.subarray(before)), LAID_SPACING)
           : free;
         for (let i = 3; i < between.length - 3; i++) {
           points.push(between[i] as number);
