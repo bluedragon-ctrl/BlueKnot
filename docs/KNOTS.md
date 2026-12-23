@@ -1,6 +1,8 @@
 # Classical knots as a test of the engine
 
-Measured with version 0.12.3 on 23 December 2026. Repeat it with `npm run knots`, or `npm run knots -- --pictures` to renew the pictures as well.
+**This is a record of the older way of tightening, which is gone since version 0.14.0.** It is why ropes are now calculated in 3D. `ROPES3D.md` has the present results, and `npm run knots` repeats the test with them.
+
+Measured with version 0.12.3 on 23 December 2026.
 
 Eleven knots were tied with the red rope and tightened twice. Each was tried at 4, 10 and 16 mm, with single and doubled ropes in all four combinations. That makes 12 cases for each knot and 132 in total.
 

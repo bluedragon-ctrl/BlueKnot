@@ -4,11 +4,11 @@ Ropes that are three-dimensional replace the older ones, which are lines on a su
 
 Knots hold and look right, without any rule about over and under. The work left is speed with thin doubled rope, neatness, and moving the rest of the app over step by step.
 
-"The older way" below, and "today" in the pictures, is the app with "Ropes in 3D" switched off.
+"The older way" below, and "today" in the pictures, is how the app tightened before: ropes as lines on the surface. It was removed in 0.14.0, so these comparisons are a record.
 
 | Command | What it does |
 |---|---|
-| `npm run ropes3d` | Tightens all classical knots and compares them with the older way, about a minute and a half. `-- "cow hitch"` for one, `-- --pictures` renews `docs/ropes3d` |
+| `npm run ropes3d` | Tightens all classical knots and measures the solver on the way. `-- "cow hitch"` for one, `-- --pictures` saves pictures in `reports/ropes3d` |
 | `npm run ropes3d:space` | Ropes in free space, around a round and a square post |
 | `npm run ropes3d:locked` | A slipped knot, with and without locking |
 
@@ -99,11 +99,11 @@ Speed is something to work on, and no reason to give up on this. In the order I 
 
 ## Changing the app
 
-One step at a time, each with a review. Until the last one, today's solver stays for everything not moved yet.
+One step at a time, each with a review. Until the last one, the older code stays for everything not moved yet.
 
-1. Done in 0.13.0: **Tighten the red rope in 3D.** Drawing stays as it is. Steps give the same ropes when replayed. Dragging starts from rope in space, but lays new and moved rope flat.
-2. **Drag and move the red rope in 3D**, with pins and locked knots. This replaces most of the rules in `tighten.ts` and `movePart.ts`.
-3. **Blue ropes** the same way. This replaces `givingWay.ts`, `settle.ts` and `stackRopes.ts`.
+1. Done in 0.13.0: **Tighten the red rope in 3D.** Drawing stays as it is. Steps give the same ropes when replayed. Dragging starts from rope in space, but lays new and moved rope flat. Since 0.14.0 it is the only way to tighten, and `givingWay.ts` is gone.
+2. **Drag and move the red rope in 3D**, with pins and locked knots. This replaces `dragPart.ts`, `movePart.ts` and `passing.ts`.
+3. **Blue ropes** the same way. This replaces `settle.ts`, `sections.ts` and most of `stackRopes.ts`.
 4. Then the features that need it: single strands, new ropes, other objects, hooks and rope through free space.
 
 The tie says how a tightened rope lies by repeating the steps, never with points in space. For that, it stores how many rounds the rope was pulled. Points would be large, would belong to one thickness only, and could not be worked out again on another object.
