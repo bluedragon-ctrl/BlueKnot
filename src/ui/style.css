@@ -25,9 +25,12 @@ body {
   position: fixed;
   left: 16px;
   top: 16px;
+  /* Narrow windows get two rows. */
+  max-width: calc(100% - 60px);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   padding: 8px 14px;
   border-radius: 8px;
   background: rgb(255 255 255 / 75%);
@@ -43,6 +46,7 @@ body {
   align-items: center;
   gap: 6px;
   margin-left: 10px;
+  white-space: nowrap;
 }
 
 #tighten {
@@ -75,7 +79,7 @@ body {
 #report-panel:not([hidden]) {
   position: fixed;
   left: 16px;
-  top: 72px;
+  top: 104px;
   width: 260px;
   display: flex;
   flex-direction: column;

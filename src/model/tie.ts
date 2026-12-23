@@ -15,10 +15,13 @@ export interface CylinderSpec {
   readonly height: number;
 }
 
+/** 1 is a single rope, 2 a doubled one. */
+export type Strands = 1 | 2;
+
 export interface RopeSpec {
   readonly id: string;
   /** 2 means a doubled rope: one band for the solver, two strands on screen. */
-  readonly strands: 1 | 2;
+  readonly strands: Strands;
   /** Diameter of one strand. */
   readonly thickness: number;
   readonly length: number;

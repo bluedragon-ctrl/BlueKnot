@@ -51,6 +51,14 @@ test('draws the roped cylinder and rotates it', async ({ page }, testInfo) => {
   await expect(page.getByText('16 mm')).toBeVisible();
   await expect.poll(ropeWidth, { timeout: 30_000 }).toBeGreaterThan(thin * 1.5);
 
+  // One strand instead of two, until reset.
+  const doubled = await ropeWidth();
+  await page.getByLabel('Single blue ropes').check();
+  await expect.poll(ropeWidth, { timeout: 30_000 }).toBeLessThan(doubled * 0.75);
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await expect(page.getByLabel('Single blue ropes')).not.toBeChecked();
+  await expect.poll(ropeWidth, { timeout: 30_000 }).toBe(doubled);
+
   const before = await page.locator('canvas').screenshot();
   await page.mouse.move(500, 350);
   await page.mouse.down();

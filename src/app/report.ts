@@ -1,5 +1,6 @@
 import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
 import type { Network } from '../model/network.ts';
+import { strandChoice } from '../model/startingTie.ts';
 import type { Crossing, Step, Tie } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { type Findings, inspectRopes } from '../solver/inspect.ts';
@@ -117,7 +118,7 @@ export function replayDrag(
 ): DragMoment[] {
   const thickness = drag.tie.ropes[0]?.thickness;
   if (thickness === undefined) return [];
-  const tying = createTying(part, thickness, onChange, userSteps(drag.tie));
+  const tying = createTying(part, thickness, onChange, userSteps(drag.tie), strandChoice(drag.tie));
   const held = tying.startDrag(drag.grip, drag.at, drag.mirror);
   const every = Math.ceil(drag.moves.length / MOST_MOMENTS);
   return drag.moves.flatMap(({ to, under, stop }, i) => {

@@ -1,5 +1,7 @@
 /** Ropes tied as if by hand, for tests. */
+import { inject } from 'vitest';
 import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
+import type { StrandChoice } from '../model/startingTie.ts';
 import { ROPE_THICKNESS } from '../model/tie.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
@@ -7,6 +9,17 @@ import { pathLength, type RopeLine } from '../solver/layRopes.ts';
 import { looseRope } from '../solver/looseRopes.ts';
 import { distanceBetween, routeLength } from '../solver/route.ts';
 import { createTying, type Grip, type TightenState, type Tying } from './tying.ts';
+
+declare module 'vitest' {
+  interface ProvidedContext {
+    strands: StrandChoice;
+  }
+}
+
+/** Every test that ties by hand runs with single and doubled ropes. See `vite.config.ts`. */
+export const strands = inject('strands');
+/** Between the centres of the red rope and a blue one lying side by side, in thicknesses. */
+export const TOUCHING = (strands.fixed + strands.loose) / 2;
 
 export const cylinder = createCylinder(15, 80);
 const end: Grip = { kind: 'end', rope: 'P' };
@@ -103,8 +116,12 @@ export const toPoints = ({ points }: RopeLine): Vec3[] =>
 export const highest = (tying: Tying) =>
   Math.max(...tying.scene.lines.flatMap(toPoints).map((p) => cylinder.distance(p)));
 
+/** The starting ropes, single or doubled as chosen for this run. */
+export const startTying = (thickness: number): Tying =>
+  createTying(cylinder, thickness, () => {}, [], strands);
+
 export function tyingWith(thickness: number, places: readonly Place[]): Tying {
-  const tying = createTying(cylinder, thickness, () => {});
+  const tying = startTying(thickness);
   wrap(tying, places);
   return tying;
 }
@@ -134,7 +151,10 @@ export const closest = (a: Vec3[], b: Vec3[]) =>
   Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z))));
 export const copy = (tying: Tying) => tying.scene.lines.map((l) => l.points.slice());
 
-/** Pieces where one strand of a doubled rope runs backwards, drawn beside the centre line. */
+/**
+ * Pieces where a strand of a doubled rope, or the edge of a single one, runs backwards. Both lie
+ * half a strand beside the centre line.
+ */
 export function folds(line: RopeLine, thickness: number): number {
   const centre = toPoints(line);
   let count = 0;

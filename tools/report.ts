@@ -77,7 +77,9 @@ console.log(`Report: ${file}`);
 console.log(
   `Made with ${app.version} (${app.build}, ${app.backend}), this is ${packageJson.version}`,
 );
-console.log(`Rope thickness: ${tie.ropes.map((r) => `${r.id} ${r.thickness * 10} mm`).join(', ')}`);
+console.log(
+  `Ropes: ${tie.ropes.map((r) => `${r.id} ${r.thickness * 10} mm ${r.strands === 1 ? 'single' : 'doubled'}`).join(', ')}`,
+);
 console.log(`Note: ${note || 'none'}`);
 if (spot) console.log(`Marked: ${place(spot.at)}, ${spot.rope ? `rope ${spot.rope}` : 'no rope'}`);
 console.log(`Seen from: ${place(part.toSurface(eye))}`);

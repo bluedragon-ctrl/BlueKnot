@@ -7,12 +7,13 @@ import {
   HITCH,
   HOOK,
   loose,
+  startTying,
   tighten,
   tyingWith,
   WRAP,
   wrap,
 } from './handTying.ts';
-import { createTying, solveTie } from './tying.ts';
+import { solveTie } from './tying.ts';
 
 describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickness) => {
   const make = (places: Parameters<typeof wrap>[1]) => tyingWith(thickness, places);
@@ -85,7 +86,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
 });
 
 it('stores nothing when the rope is tight already', () => {
-  const tying = createTying(cylinder, 0.6, () => {});
+  const tying = startTying(0.6);
   const before = tying.scene.lines;
   expect(tighten(tying).amount).toBeLessThan(0.05);
   expect(tying.scene.lines.map((l) => l.points.length)).toHaveLength(before.length);

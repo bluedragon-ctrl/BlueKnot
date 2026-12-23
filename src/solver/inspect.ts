@@ -44,6 +44,8 @@ interface Strand {
   readonly thickness: number;
   readonly travelled: readonly number[];
   readonly kind: 'knot' | 'loose' | 'fixed';
+  /** Its own rope this close along it is not compared. */
+  readonly stretch: number;
 }
 
 /** Measures what looks wrong in the ropes as drawn. It only looks, and changes nothing. */
@@ -63,7 +65,13 @@ function findOverlaps(network: Network, lines: readonly RopeLine[], part: ShapeP
     ...lines.flatMap((line) => {
       const rope = network.ropes.get(line.rope) as RopeSpec;
       return strandLines(line, rope, part).map((points) =>
-        asStrand(line.rope, points, rope.thickness, line.along ? 'loose' : 'fixed'),
+        asStrand(
+          line.rope,
+          points,
+          rope.thickness,
+          line.along ? 'loose' : 'fixed',
+          sameStretch(rope),
+        ),
       );
     }),
     ...knotStrands(network, part),
@@ -95,7 +103,7 @@ function findOverlaps(network: Network, lines: readonly RopeLine[], part: ShapeP
 /** Compares every piece of one strand with every piece of another. */
 function compare(a: Strand, b: Strand, hits: Omit<Overlap, 'at'>[]): void {
   const touching = (a.thickness + b.thickness) / 2;
-  const stretch = a.name === b.name ? sameStretch(a.thickness) : 0;
+  const stretch = a.name === b.name ? a.stretch : 0;
   for (let i = 0; i < a.points.length - 1; i++) {
     const a1 = a.points[i] as Vec3;
     const a2 = a.points[i + 1] as Vec3;
@@ -125,9 +133,9 @@ function findWrongOrder(
   return lines.flatMap((line) => {
     const { along } = line;
     if (!along) return [];
-    const { thickness } = network.ropes.get(line.rope) as RopeSpec;
+    const spec = network.ropes.get(line.rope) as RopeSpec;
     const crossings = network.sections.find((s) => s.rope === line.rope && s.route)?.crossings;
-    return crossingPieces(line, lines, part, thickness).flatMap((hit) => {
+    return crossingPieces(line, lines, part, spec).flatMap((hit) => {
       const { other, index, mine, piece, theirs } = hit;
       const point = pointOn(line, index, mine);
       const height = part.distance(point) - part.distance(pointOn(other, piece, theirs));
@@ -144,13 +152,14 @@ function asStrand(
   points: readonly Vec3[],
   thickness: number,
   kind: Strand['kind'],
+  stretch = 0,
 ): Strand {
   const travelled = [0];
   for (let i = 1; i < points.length; i++) {
     const piece = length(subtract(points[i] as Vec3, points[i - 1] as Vec3));
     travelled.push((travelled[i - 1] as number) + piece);
   }
-  return { name, points, thickness, travelled, kind };
+  return { name, points, thickness, travelled, kind, stretch };
 }
 
 /** The visible part of each knot, where it is drawn. The rest is inside the object. */

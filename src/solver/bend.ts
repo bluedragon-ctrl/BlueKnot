@@ -1,7 +1,7 @@
-import { type RopeSpec, ropeWidth } from '../model/tie.ts';
+import type { RopeSpec } from '../model/tie.ts';
 
-/** Sharpest bend of a rope's centre line, compared to its width. */
-const SHARPEST = 0.75;
+/** Sharpest bend of a strand's centre line, compared to its thickness. */
+const SHARPEST = 1;
 /**
  * Straight distance between two places on a circle of radius 1, for each 30 degrees of rope between
  * them. Fixed numbers, as browsers can calculate them slightly differently.
@@ -9,9 +9,12 @@ const SHARPEST = 0.75;
 const CHORDS = [0, 0.51764, 1, Math.SQRT2, 1.73205, 1.93185, 2] as const;
 const STEP = 0.523599;
 
-/** Radius below which a rope does not bend, in centimetres. Its inner strand would fold back. */
+/**
+ * Radius below which a rope's centre line does not bend, in centimetres. The inner strand of a
+ * doubled rope bends more sharply than the centre line, and would otherwise fold back.
+ */
 export function bendRadius(rope: RopeSpec): number {
-  return SHARPEST * ropeWidth(rope);
+  return (SHARPEST + (rope.strands - 1) / 2) * rope.thickness;
 }
 
 /**

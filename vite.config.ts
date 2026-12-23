@@ -1,5 +1,6 @@
 import { execSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
+import { STRAND_CHOICES } from './src/model/startingTie.ts';
 
 /** Short code of the commit being built, or `unknown` outside a git checkout. */
 function currentCommit(): string {
@@ -20,5 +21,19 @@ export default defineConfig(({ command }) => ({
   // Three.js alone is larger than Vite's default warning limit.
   build: { chunkSizeWarningLimit: 1500 },
   // The tests check results, not speed, and slow machines need more than the usual 5 seconds.
-  test: { include: ['src/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
+  test: {
+    environment: 'node',
+    testTimeout: 30_000,
+    projects: [
+      {
+        extends: true,
+        test: { name: 'core', include: ['src/{model,shapes,solver}/**/*.test.ts'] },
+      },
+      // Everything tied by hand runs with each choice, as separate parts: `npm test -- --project single`.
+      ...Object.entries(STRAND_CHOICES).map(([name, strands]) => ({
+        extends: true as const,
+        test: { name, include: ['src/app/**/*.test.ts'], provide: { strands } },
+      })),
+    ],
+  },
 }));

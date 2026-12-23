@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SurfacePosition } from '../model/geometry.ts';
 import { ROPE_THICKNESS } from '../model/tie.ts';
-import { createCylinder } from '../shapes/cylinder.ts';
-import { createTying, type DragState, type Grip, type Scene } from './tying.ts';
+import { startTying, strands } from './handTying.ts';
+import type { DragState, Grip, Scene } from './tying.ts';
 
-const cylinder = createCylinder(15, 80);
 const section: Grip = { kind: 'section', rope: 'L', between: ['k1', 'k2'] };
 const end: Grip = { kind: 'end', rope: 'P' };
 const at = (u: number, v: number): SurfacePosition => ({ part: 'body', u: u - Math.floor(u), v });
@@ -21,7 +20,7 @@ function jump(before: Scene, after: Scene): number {
 }
 
 describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickness) => {
-  const start = () => createTying(cylinder, thickness, () => {});
+  const start = () => startTying(thickness);
 
   it.each([false, true])('does not jump when a pull is released, mirrored: %s', (mirror) => {
     const tying = start();
@@ -94,7 +93,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
 });
 
 it('keeps pulls and wraps when the thickness changes, until reset', () => {
-  const tying = createTying(cylinder, 0.6, () => {});
+  const tying = startTying(0.6);
   const first = tying.scene;
   for (const grip of [section, end]) {
     const drag = tying.startDrag(grip, 0.5, false);
@@ -106,6 +105,32 @@ it('keeps pulls and wraps when the thickness changes, until reset', () => {
   expect(tying.scene.network.pulls).toEqual(pulls);
   expect(tying.scene.network.sections).toEqual(sections);
   tying.setThickness(0.6);
+  tying.reset();
+  expect(tying.scene.lines).toEqual(first.lines);
+});
+
+it('works everything out again when ropes become single or doubled, until reset', () => {
+  const other = { fixed: strands.fixed === 1 ? 2 : 1, loose: strands.loose === 1 ? 2 : 1 } as const;
+  const tying = startTying(0.6);
+  const first = tying.scene;
+  for (const grip of [section, end]) {
+    const drag = tying.startDrag(grip, 0.5, false);
+    drag.moveTo(at(0.95, 0.62));
+    drag.finish();
+  }
+  const before = tying.scene;
+  tying.setStrands({ fixed: other.fixed });
+  tying.setStrands({ loose: other.loose });
+  expect(tying.tie.ropes.map((rope) => rope.strands)).toEqual([
+    other.fixed,
+    other.fixed,
+    other.loose,
+  ]);
+  expect(tying.scene.network.pulls).toEqual(before.network.pulls);
+  expect(tying.scene.lines).not.toEqual(before.lines);
+  tying.setStrands(strands);
+  expect(tying.scene.lines).toEqual(before.lines);
+  tying.setStrands(other);
   tying.reset();
   expect(tying.scene.lines).toEqual(first.lines);
 });

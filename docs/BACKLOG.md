@@ -6,9 +6,17 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.10.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.11.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
 
 **Report problem** (or R) saves what is on screen as a file, with everything done since the last reset. `npm run report` replays it and says where ropes cut into each other or lie in the wrong order. See `ARCHITECTURE.md`, section 9.
+
+**Waiting for the user's review of single ropes (0.11.0).** To try:
+
+- Switch "Single blue ropes" and "Single red rope" on and off, also with ropes already tied. The tie stays, and lies as if it had been tied that way.
+- Tie a hook, a hitch and an overhand knot with a single red rope, and tighten. Compare 4, 6 and 16 mm.
+- Mix them: a single red rope around doubled blue ropes, and the other way round.
+- Pull a loop under the blue ropes, let go, and pull it back out. This could leave the rope hooked before.
+- Judge whether Reset should also go back to doubled ropes, as it does now. The thickness stays.
 
 **Waiting for the user's review of pulling a loop over or under (0.10.0).** To try:
 
@@ -34,8 +42,10 @@ Version 0.10.0. Two doubled ropes with three knots lie on a cylinder. Sections b
 Known weak points:
 
 - Pushing red rope towards its nearby end curls it up, because the end does not move. Moving back along straight rope picks it up instead, but not where another rope crosses it.
-- Pulling a loop back across a rope works in most cases. With very thin or very thick rope it can get stuck or leave a small extra loop, if the rope beside it is crossed close by.
 - Taken right beside a place where the red rope crosses itself, a loop may not form with thick rope. The crossing slides past the hand instead. In tests with a small loop this happened in 2 of 24 cases, at 10 and 16 mm.
+- Loops of a single red rope thinner than 8 mm get no smaller than those of a doubled 4 mm rope. Its tight knots look a little loose.
+- Tightening a hitch can rarely add a pair of crossings that mean nothing, or let the rope slip off itself. In tests with single ropes in slightly different places this happened in about 1 of 100 cases, and never with doubled ropes.
+- A single rope can be pinched at a place or two in a tight overhand knot.
 - In tight knots, a pull can leave a pinched bend with 10 mm rope or thicker.
 - Pulling a loop out close to the corner of another loop, one side of it can slide around that corner. It is then not a slipped knot. Pull through the middle.
 - A loop pulled through another loop of the red rope is always held when tightening, also where real rope would slip.
@@ -52,18 +62,7 @@ Known weak points:
 
 Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
 
-## Next: single ropes (0.11.0)
-
-Choose for each rope whether it is single or doubled.
-
-- [ ] A control for the number of strands. Proposed: one switch for the blue ropes and one for the red rope, kept until reset. Changing it rebuilds the tie from its steps, like the thickness slider.
-- [ ] Knots, starting positions and room beside other ropes follow the number of strands. `ropeWidth` in `model/tie.ts` gives the width already. `createStartingTie` assumes doubled ropes.
-- [ ] Tests at all three thicknesses for knots, pulls, hooks, tightening and giving way, with single ropes and with single and doubled mixed.
-- [ ] Look at all combinations on screen. The tie format, solver and drawing allow one strand, but it was never tried.
-
-**Stop for review.**
-
-## Then: pin the red rope (0.12.0)
+## Next: pin the red rope (0.12.0)
 
 Pin a place on the red rope, so that Tighten leaves it alone. Needed to keep the size of loops and bows, and to tighten one part of a tie without the rest.
 
@@ -86,6 +85,7 @@ Found in a review of the rope code. Not planned into a version yet.
    - [ ] Measure between the drawn strands in the stacking tests, with `inspectRopes` in `solver/inspect.ts`, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
    - The user finds this the weakest part of the look. Options, in the order proposed: a finishing step that pushes the strands of a knot apart in 3D, as an experiment first, or ready-made shapes for common knots.
    - Measured with `inspectRopes`: tight overhand knots cut 84 to 100% of a strand into themselves at 4, 10 and 16 mm. In the one around the blue ropes, one crossing is even drawn in the wrong order.
+   - With single ropes it is about the same: 66 to 97% in overhand knots. A hitch of a doubled red rope around single blue ropes also does it, at 10 and 16 mm.
    - Asking for more room between crossings does not help. Tried with up to 2.5 times as much, before bends were limited.
 
 ## After that
@@ -121,6 +121,7 @@ Order may change after each review.
 
 ## Questions for the user
 
+- Should Reset keep the choice of single or doubled ropes, like the thickness?
 - Default rope thickness: 6 mm now, about 10 mm suggested.
 - Rope colour: blue for contrast now. Natural jute instead?
 - Is the simple three-turn knot good enough for the prototype?
@@ -136,7 +137,7 @@ Order may change after each review.
 - Not tested yet: Firefox, Safari, touch, pen.
 - With a long tightened rope, each step of the thickness slider takes up to half a second.
 - A wrapped rope only holds the ropes it is hooked on, and only while tightening. Afterwards they can be pulled, and the wrap rises over them.
-- Knot tests cover two doubled ropes on one cylinder size. Add cases for new shapes.
+- Knot tests cover two ropes, single or doubled, on one cylinder size. Add cases for new shapes.
 
 ## Good to know
 
@@ -145,6 +146,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.11.0: the blue ropes and the red one can be single or doubled. A loop pulled back from under a rope no longer stays hooked. Ropes no longer sink a little into those they cross
 - 0.10.0: a moved part of the red rope passes over other ropes, or under them with Shift. Loops pulled through a loop hold when tightened, as in a slipped knot. Moving back along the rope picks it up
 - 0.9.0: problem reports. A marked place, a note, a picture and all actions are saved as a file, which can be replayed and measured. A tightened rope is now also the same when another browser rounds the last digits differently
 - 0.8.0: any part of the red rope can be moved, for example to open a loop. Where ropes cross, the one on top is taken

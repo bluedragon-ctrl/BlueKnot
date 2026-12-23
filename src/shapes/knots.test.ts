@@ -9,15 +9,22 @@ const cylinder = createCylinder(RADIUS, 80);
 const thicknesses = Object.entries(ROPE_THICKNESS);
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
+/** Two doubled ropes, a single and a doubled one, and two single ones. */
+const counts = [4, 3, 2];
+const cases = counts.flatMap((count) =>
+  thicknesses.map(([name, thickness]) => ({ count, name, thickness })),
+);
+
 describe.each(Object.entries(knots))('%s knot', (_, path) => {
-  describe.each(thicknesses)('at %s thickness', (_, thickness) => {
-    // Two doubled ropes: four strands side by side on the cylinder, seen from above.
-    const strands = [-1.5, -0.5, 0.5, 1.5].map((i) => {
+  describe.each(cases)('around $count strands at $name thickness', ({ count, thickness }) => {
+    // Strands side by side on the cylinder, seen from above.
+    const strands = Array.from({ length: count }, (_, n) => {
+      const i = n - (count - 1) / 2;
       const angle = (i * thickness) / (RADIUS + thickness / 2);
       const fromAxis = RADIUS + thickness / 2;
       return { x: Math.sin(angle) * fromAxis, z: Math.cos(angle) * fromAxis };
     });
-    const line = path({ width: 4 * thickness, thickness }).map(({ x, y, z }) => ({
+    const line = path({ width: count * thickness, thickness }).map(({ x, y, z }) => ({
       x,
       y,
       z: z + RADIUS + thickness / 2,
