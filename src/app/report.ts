@@ -120,8 +120,8 @@ export function replayDrag(
   const tying = createTying(part, thickness, onChange, userSteps(drag.tie));
   const held = tying.startDrag(drag.grip, drag.at, drag.mirror);
   const every = Math.ceil(drag.moves.length / MOST_MOMENTS);
-  return drag.moves.flatMap(({ to, under }, i) => {
-    held.moveTo(to, under);
+  return drag.moves.flatMap(({ to, under, stop }, i) => {
+    held.moveTo(to, under, stop);
     if (i % every !== 0 && i !== drag.moves.length - 1) return [];
     return [{ move: i + 1, ...inspectRopes(tying.scene.network, tying.scene.lines, part) }];
   });

@@ -1,7 +1,7 @@
 import type { SurfacePosition } from '../model/geometry.ts';
 import { buildNetwork, type Network } from '../model/network.ts';
 import { createStartingTie } from '../model/startingTie.ts';
-import type { Crossing, Pull, Step, Tie, WrapStep } from '../model/tie.ts';
+import type { Crossing, Passing, Pull, Step, Tie, WrapStep } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { updateCrossings } from '../solver/crossings.ts';
 import { layRopes, type RopeLine } from '../solver/layRopes.ts';
@@ -18,6 +18,7 @@ import {
 } from '../solver/looseRopes.ts';
 import { lengthBefore, movePart } from '../solver/movePart.ts';
 import { currentOpenings, settleNetwork, withOpenings } from '../solver/openings.ts';
+import type { Meeting } from '../solver/passing.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
 import { canPull, createTightener, pullEnd } from '../solver/tighten.ts';
@@ -58,14 +59,21 @@ export interface DragState {
     readonly left: number;
     /** Another rope, a knot or a hook is in the way. */
     readonly stopped: boolean;
+    /** What it does at the next rope. */
+    readonly meeting: Meeting;
+    /** The rope should go under, but a knot is in the way. */
+    readonly blocked: boolean;
   };
 }
 
 /** One drag, from taking the rope to letting go. */
 export interface Drag {
   readonly grip: Grip;
-  /** `under` passes a wrapped rope under what it reaches next. */
-  moveTo(target: SurfacePosition, under?: boolean): DragState;
+  /**
+   * `under` passes the loose rope under what it reaches next. With `stop`, a held part of it
+   * stops there instead.
+   */
+  moveTo(target: SurfacePosition, under?: boolean, stop?: boolean): DragState;
   /** Stores the drag as a step. */
   finish(): void;
   cancel(): void;
@@ -78,7 +86,11 @@ export interface DragRecord {
   readonly grip: Grip;
   readonly at: number;
   readonly mirror: boolean;
-  readonly moves: readonly { readonly to: SurfacePosition; readonly under: boolean }[];
+  readonly moves: readonly {
+    readonly to: SurfacePosition;
+    readonly under: boolean;
+    readonly stop: boolean;
+  }[];
   /** False when the drag was cancelled. */
   readonly kept: boolean;
 }
@@ -298,28 +310,44 @@ export function createTying(
     let previous = nearest.u;
     let step: Step | undefined;
     let shown: LooseRope = old;
+    /** What it met in the last picture, and which of these ropes it crossed. */
+    let met: { passing: readonly Passing[]; crossed: readonly Passing[] } | undefined;
     let state: DragState = {
       taut: false,
       settled: true,
-      part: { place: from, left: total - routeLength(part, old.route), stopped: false },
+      part: {
+        place: from,
+        left: total - routeLength(part, old.route),
+        stopped: false,
+        meeting: 'over',
+        blocked: false,
+      },
     };
     return {
       grip: { kind: 'part', rope, place: from },
-      moveTo(to) {
+      moveTo(to, under = false, stop = false) {
+        const meeting = stop ? 'stop' : under ? 'under' : 'over';
         // Halfway around the object, the shorter way there would suddenly be the other one.
         around += to.u - previous - Math.round(to.u - previous);
         previous = to.u;
         if (Math.abs(around) > FURTHEST) return state;
         // Always from where the rope was taken, so moving back undoes everything.
-        const moved = movePart(input, at, to);
+        // Crossed ropes keep their choice until the rope is moved back. Others get the current one.
+        const known = (met?.passing ?? []).flatMap((p) => {
+          if (met?.crossed.includes(p)) return [p];
+          return stop ? [] : [{ ...p, under }];
+        });
+        const moved = movePart(input, at, to, known, meeting);
         shown = moved;
-        step = { id: `u${nextId}`, do: 'move', rope, at, to };
+        met = moved;
+        const { passing } = moved;
+        step = { id: `u${nextId}`, do: 'move', rope, at, to, passing };
         const network = withLooseRope(base, rope, shown);
         const flat = flatRopes(network, part, others);
         show({ network, flat, lines: stackRopes(network, part, flat) });
-        const { place, taut, stopped } = moved;
+        const { place, taut, stopped, blocked } = moved;
         const left = Math.max(0, total - routeLength(part, moved.route));
-        state = { taut, settled: true, part: { place, left, stopped } };
+        state = { taut, settled: true, part: { place, left, stopped, meeting, blocked } };
         return state;
       },
       finish() {
@@ -370,7 +398,7 @@ export function createTying(
   /** Notes what happens in a drag, for a problem report. */
   const recorded = (drag: Drag, grip: Grip, at: number, mirror: boolean): Drag => {
     const tie = tieWith([]);
-    const moves: { to: SurfacePosition; under: boolean }[] = [];
+    const moves: { to: SurfacePosition; under: boolean; stop: boolean }[] = [];
     busy = true;
     const end = (kept: boolean) => {
       busy = false;
@@ -378,9 +406,9 @@ export function createTying(
     };
     return {
       grip: drag.grip,
-      moveTo(to, under = false) {
-        moves.push({ to, under });
-        return drag.moveTo(to, under);
+      moveTo(to, under = false, stop = false) {
+        moves.push({ to, under, stop });
+        return drag.moveTo(to, under, stop);
       },
       finish() {
         end(true);

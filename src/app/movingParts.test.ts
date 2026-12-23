@@ -23,6 +23,7 @@ import {
 } from './handTying.ts';
 import type { Drag, DragState, Tying } from './tying.ts';
 
+type How = 'over' | 'under' | 'stop';
 type Places = Parameters<typeof wrap>[1];
 
 /** Takes the rope at a share of its path, and moves it by turns and height in small moves. */
@@ -31,10 +32,14 @@ function take(tying: Tying, share: number) {
   const place = Math.round(path.length * share);
   const from = path[place - 1] ?? at(START[0], START[1]);
   const drag: Drag = tying.startDrag({ kind: 'part', rope: 'P', place }, 0, false);
-  const moveBy = (du: number, dv: number, moves = 6) => {
+  const moveBy = (du: number, dv: number, moves = 6, how: How = 'stop') => {
     let state: DragState | undefined;
     for (let i = 1; i <= moves; i++) {
-      state = drag.moveTo(at(from.u + (du * i) / moves, from.v + (dv * i) / moves));
+      state = drag.moveTo(
+        at(from.u + (du * i) / moves, from.v + (dv * i) / moves),
+        how === 'under',
+        how === 'stop',
+      );
     }
     return state as DragState;
   };

@@ -3,6 +3,7 @@ import type {
   Crossing,
   KnotStep,
   MoveStep,
+  Passing,
   PlaceStep,
   Pull,
   PullStep,
@@ -49,6 +50,7 @@ export type LooseChange =
       readonly kind: 'move';
       readonly at: number;
       readonly to: SurfacePosition;
+      readonly passing: readonly Passing[];
       /** As for tightening. */
       readonly pulls: readonly Pull[];
     }
@@ -212,9 +214,9 @@ export function buildNetwork(tie: Tie): Network {
   };
 
   const move = (step: MoveStep) => {
-    const { at, to } = step;
+    const { at, to, passing = [] } = step;
     if (!(at >= 0)) throw new StepError(step.id, 'a place cannot be before the start');
-    changeLoose(step, { kind: 'move', at, to, pulls: [...pulls.values()] });
+    changeLoose(step, { kind: 'move', at, to, passing, pulls: [...pulls.values()] });
   };
 
   for (const step of tie.steps) {

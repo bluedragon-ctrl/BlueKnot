@@ -176,6 +176,7 @@ Current limits:
 **Tightening** is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still, except sections it is hooked on.
 
 - Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
+- A loop of the rope pulled through another loop of it, over one side and under the other, could slide out again. Real rope holds it by friction. So these crossings are kept, and the end of the loop stays where it is while the knot closes around it. This is what makes a slipped knot. Pulled out by hand, the loop no longer holds.
 - Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
 - Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too.
 - If a crossing would still get lost, the rope there goes back and stays fixed for the rest of that press. This makes it less tight, but never unties it.
@@ -188,7 +189,11 @@ Current limits:
 
 - Rope within about 6 cm and two rope widths of the held place follows it, less the further away it is. Everything else stays exactly where it is, as if it had full grip. As a loop is pulled out, its sides are left behind.
 - Both ends stay. The rope gets longer with rope that was not laid yet, and is taut when that is used up.
-- All crossings stay, so the rope stops at ropes it does not cross yet. Only a loop lying on or under a rope can come off it. Other ropes never move, not even hooked ones.
+- Crossings it has stay. Only a loop lying on or under a rope can come off it. Other ropes never move, not even hooked ones.
+- A loop passes over ropes it meets, or under them with Shift. That makes two new crossings. `src/solver/passing.ts` keeps the choice for each rope from the moment it is crossed until the rope is moved back. With "Stop at ropes" the rope stops there instead.
+- Only rope close to the hand passes others. Rope further away stops at them. Under a knot there is no room, so the loop goes over there, on both sides.
+- When the hand passes a rope the other way than the held rope does close by, that crossing stays behind. Otherwise it would slide past the hand.
+- Moving back along the rope picks it up again, instead of folding it.
 - Every picture starts again from where the rope was taken. The result depends only on the target, and moving back undoes everything.
 - One drag goes at most 0.45 turns around the object. Beyond half a turn, the shorter way round would be the other one.
 
@@ -272,7 +277,7 @@ Rules:
 - `{ "do": "tighten", "rope": "P", "amount": 12.5 }` takes that many centimetres out of the loose part, or fewer if it gets tight before. It uses the other ropes as they were at that step. Pulling them later does not tighten again.
 - A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed. Without `after`, a wrap replaces everything, including the tightening.
 - `tighten` on such a wrap is the rope, in centimetres, drawn out again after laying the path. It is set when dragging the end pulled a section, so one drag stays one step.
-- `{ "do": "move", "rope": "P", "at": 42.5, "to": {...} }` moves the place that many centimetres along the loose part, as it lies at that step. A wrap after it uses `after`, as after tightening.
+- `{ "do": "move", "rope": "P", "at": 42.5, "to": {...} }` moves the place that many centimetres along the loose part, as it lies at that step. A wrap after it uses `after`, as after tightening. `passing` lists the ropes it passes on the way: `{ "rope": "L", "at": 25.1, "under": true }`, with `at` in centimetres along that rope. It stops at ropes that are not listed.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
@@ -299,7 +304,8 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Left-drag anywhere else on the loose rope | Move that part of it |
 | Left-drag elsewhere, right-drag anywhere | Rotate |
 | Wheel | Zoom |
-| Shift while wrapping, or the "Go under" switch | Pass under the next rope instead of over it |
+| Shift while dragging the loose rope, or the "Go under" switch | Pass under the next rope instead of over it |
+| "Stop at ropes" switch | A moved part of the loose rope stops at ropes instead of passing them |
 | Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
 | Hold the Tighten button | Take slack out of the loose rope. A click takes out about 2 cm |
 | Esc while holding a rope | Cancel |
@@ -335,6 +341,7 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Knots | Every knot at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
+| Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
 | Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |
 | Giving way | A hooked section opens until taut, over and under stay, ropes do not overlap, no jump on release, replay gives the same |
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |

@@ -22,6 +22,8 @@ export interface DraggingOptions {
   readonly isMirrored: () => boolean;
   /** Whether the user chose to go under without holding Shift. */
   readonly isUnder: () => boolean;
+  /** Whether a held part of the loose rope stops at ropes instead of passing them. */
+  readonly isStopping: () => boolean;
   /** Ropes cannot be taken now, so every drag rotates the view. */
   readonly isPaused: () => boolean;
   readonly onMessage: (message: DragMessage) => void;
@@ -56,7 +58,7 @@ export function connectDragging(
   view: View,
   tying: Tying,
   part: ShapePart,
-  { isMirrored, isUnder, isPaused, onMessage }: DraggingOptions,
+  { isMirrored, isUnder, isStopping, isPaused, onMessage }: DraggingOptions,
 ): void {
   const { element } = view;
   let active: ActiveDrag | undefined;
@@ -78,7 +80,7 @@ export function connectDragging(
       y: current.pointer.y + current.offset.y,
     });
     const under = current.shiftHeld || isUnder();
-    current.state = current.drag.moveTo(part.lookAt(eye, direction), under);
+    current.state = current.drag.moveTo(part.lookAt(eye, direction), under, isStopping());
     view.setHighlight(highlightOf(tying, current.target.grip, current.state));
     onMessage({ kind: 'moving', state: current.state });
   };
@@ -337,7 +339,7 @@ function highlightOf(tying: Tying, held: Grip, state?: DragState): Highlight | n
   const found = findGrip(tying, grip);
   const { first, last } = found ?? { first: 0, last: 0 };
   const taut = state?.taut ?? false;
-  const under = state?.wrap?.under ?? false;
+  const under = state?.wrap?.under ?? state?.part?.meeting === 'under';
   return found && { rope: grip.rope, first, last, taut, under };
 }
 
