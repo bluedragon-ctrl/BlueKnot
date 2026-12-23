@@ -63,6 +63,19 @@ Choose for each rope whether it is single or doubled.
 
 **Stop for review.**
 
+## Then: pin the red rope (0.12.0)
+
+Pin a place on the red rope, so that Tighten leaves it alone. Needed to keep the size of loops and bows, and to tighten one part of a tie without the rest.
+
+- [ ] Decide how to pin. Proposed: click a place on the red rope to pin it, and click the pin to remove it. A pin is visible on the rope.
+- [ ] Decide what a pin holds. Proposed: the place itself. Rope between two pins, or between a pin and the fixed start, then still tightens on its own. To keep a whole loop, a stretch has to be held, for example by dragging along it.
+- [ ] Decide whether a pinned place can still be dragged by hand. Proposed: yes, and the pin moves along.
+- [ ] Hold pinned rope in `solver/tighten.ts`. Points can be held still already (`frozen`), as for the loop of a slipped knot.
+- [ ] Store pins as steps in the tie, so that replay gives the same result. They have to stay on the same rope when it is moved, tightened or wrapped further.
+- [ ] Tests at all three thicknesses: pinned rope does not move when tightening, the rest gets tight, knots stay tied, removing the pin lets it tighten.
+
+**Stop for review.**
+
 ## Rope problems
 
 Found in a review of the rope code. Not planned into a version yet.
@@ -92,7 +105,7 @@ Order may change after each review.
    - Decide between Space, the right button and automatic turning at the edge.
    - Click a crossing to swap over and under afterwards.
    - Light the side facing the camera. The back of the object is dark while wrapping.
-4. **Lock, slack and tightness.** Lock a finished section, show the remaining slack, adjust tightness. Pinning could be a click with another button while holding, as in Marvelous Designer.
+4. **Lock, slack and tightness.** Lock a finished blue section, show the remaining slack, adjust tightness. Pinning the red rope comes earlier, in 0.12.0. Pinning while holding a rope could be a click with another button, as in Marvelous Designer.
 5. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
 6. **Save and load.** In the browser, plus export and import as a file.
 7. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
