@@ -7,7 +7,12 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   reporter: 'list',
-  timeout: 90_000,
+  // GitHub's machines have no graphics card, so the processor draws every picture. Tests running at
+  // once would slow each other down, and how fast a machine is differs a lot from run to run.
+  // The tests check results, not speed, so the limits are generous.
+  ...(process.env.CI ? { workers: 1 } : {}),
+  timeout: 180_000,
+  expect: { timeout: 20_000 },
   // Uses the installed Chrome, both locally and on GitHub.
   use: {
     baseURL: url,

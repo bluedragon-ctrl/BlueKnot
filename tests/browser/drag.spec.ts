@@ -19,8 +19,7 @@ const turns = async (page: Page) =>
 test('wraps the loose rope around several times, turning the view with Space', async ({
   page,
 }, testInfo) => {
-  // The longest test. Every mouse step waits for a picture, which is slow without a graphics card.
-  test.setTimeout(180_000);
+  // Every mouse step waits for a picture, so there are only a few.
   const errors = await open(page, testInfo.project.metadata);
   const status = page.locator('#status');
 
@@ -153,7 +152,7 @@ test('tightens the loose rope while the button is held', async ({ page }, testIn
 
   await button.hover();
   await page.mouse.down();
-  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 60_000 });
+  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 120_000 });
   await page.mouse.up();
   expect(await left()).toBeGreaterThan(before + 5);
   await page.screenshot({ path: testInfo.outputPath('tight.png') });
