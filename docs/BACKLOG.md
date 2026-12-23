@@ -90,28 +90,33 @@ Known weak points:
 
 Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
 
-## Next: make tight knots look right
+## Next: tighten the red rope in 3D
 
-An experiment, with a stop for review. Strands of a tight knot run through each other in nearly all of 132 cases, and in 82 a crossing is drawn with the wrong rope on top. `KNOTS.md` has the numbers and pictures. The user finds this the weakest part of the look.
+Decided with the user: ropes become real strands in space, instead of lines on a surface with one height at each point. An experiment outside the app showed that it works, for all eleven classical knots, in free space, and with locked knots. `ROPES3D.md` has the results, pictures, weak points and all steps. This is the first of them.
 
-The cause: ropes in a knot lie on each other in a circle, and each point has only one height above the surface. So a finishing step moves the points of tight knots in 3D, after stacking and only for drawing.
+- [ ] Move the solver from `tools/ropes3d` to `src/solver`, with tests: strands never pass through each other, overlap stays below a limit, bends stay round, and two runs give the same result. All classical knots at 4, 10 and 16 mm.
+- [ ] Tighten uses it for the red rope. Drawing stays as it is. The blue ropes have to give way as well, as hitches at 16 mm have no room otherwise.
+- [ ] Decide how a tie describes a tightened rope: by repeating the steps, as now, or with points in space. Replay has to give the same ropes.
+- [ ] Dragging the end or a part after tightening has to start from rope in space. If that is too much for one step, say so and propose a smaller one.
+- [ ] Lock a knot by itself once it is tight. Until then, a slipped knot needs its loop held, as today.
+- [ ] Run it beside the drawing, in a Web Worker, if a picture takes longer than 10 ms. Doubled 4 mm rope is the slowest.
+- [ ] **Stop for review**, with a switch between today's ropes and the 3D ones, so that both can be compared by hand.
 
-- [ ] Find the parts to treat: where the red rope is tight and strands overlap, with a little rope on both sides that leads back to the surface.
-- [ ] Push strands apart until none overlap, starting from the stacked ropes. The crossings say which one is on top. Keep the bend radius, stay outside the object, and leave the rest of the ropes where it is.
-- [ ] It belongs in the solver, with fixed rounds, as rendering never changes positions. The route and the crossings in the tie stay the same, so a replay still gives the same knot.
-- [ ] Try it with an overhand knot, a figure-eight and a clove hitch, at 4, 10 and 16 mm, single and doubled. Measure with `npm run knots` before and after, and compare the pictures.
-- [ ] Check that it does not flicker while Tighten is held, and how long it takes for each picture.
-- [ ] **Stop for review.** If it does not work well, propose ready-made shapes for common knots instead.
+Decided by the user:
+
+- Speed is something to improve, and no reason to give up on this. `ROPES3D.md` lists what to try, in order.
+- Tight knots may lock. That stands for most of what friction does.
+- Rope will have to run through free space, as later objects are not simple cylinders.
 
 ## Rope problems
 
-Found in a review of the rope code. Not planned into a version yet.
+Found in a review of the rope code. Not planned into a version yet. The first four should go away with ropes in 3D, so they are not worth fixing before.
 
 1. **Tight hand-tied knots sink into the ropes under them** (`stackRopes.ts`). To see it: tie an overhand knot around the blue ropes at 6 mm or thicker, and tighten. A hitch at 16 mm does it before tightening.
    - [ ] Fix the height limit in `highestLifts`. It uses the first contact with each rope, often a glancing one, instead of the strongest. A trial kept all tests passing but improved the knots only a little.
-   - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Decide this together with "Make tight knots look right".
+   - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Ropes in 3D solve it, see "Next".
    - [ ] Measure between the drawn strands in the stacking tests, with `inspectRopes` in `solver/inspect.ts`, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
-   - The user finds this the weakest part of the look. Options, in the order proposed: a finishing step that pushes the strands of a knot apart in 3D, as an experiment first, or ready-made shapes for common knots.
+   - The user finds this the weakest part of the look.
    - All eleven classical knots do it, with single and doubled ropes. In 82 of 132 cases, a crossing is even drawn in the wrong order. See `KNOTS.md`.
    - A hitch of a doubled red rope around single blue ropes also does it, at 10 and 16 mm.
    - Asking for more room between crossings does not help. Tried with up to 2.5 times as much, before bends were limited.
@@ -135,7 +140,7 @@ Order may change after each review.
    - Open: whether the loose red rope can be split. Proposed: not at first, as its strands have no second knot to meet at.
 2. **Start a new rope.** Asked for by the user, as some knots need more ropes: a sheet bend, a fisherman's knot, or a reef knot between two ropes. There is only one loose rope now, the red one. Comes after tight knots look right, as joining knots need that most, and before saving, because it changes the tie format.
    - A "New rope" button, then a click on the object where the rope starts. It gets a yellow end like the red one, and can be dragged, tightened and pinned the same way.
-   - Loose ropes have to cross and hold each other. Each now treats all other ropes as laid before it, and only hooked blue sections give way. A rope wrapped around another loose one has to be able to pull it along, and a later part of the first rope to go over the second.
+   - Loose ropes have to cross and hold each other. Each now treats all other ropes as laid before it, and only hooked blue sections give way. A rope wrapped around another loose one has to be able to pull it along, and a later part of the first rope to go over the second. Ropes in 3D can do that already.
    - Tighten works on one rope, chosen by the button for `P` in `main.ts`. Joining knots need both pulled.
    - Open: whether both ends of a rope can be loose. A fisherman's knot can be tied with one loose end each, but most joining knots are pulled at both.
    - Open: the colour of each rope, single or doubled for each, and how to remove one.
@@ -163,6 +168,8 @@ Order may change after each review.
 
 ## Questions for the user
 
+- How should rope be drawn through free space? Proposed: from surface to surface or to a hook, and the solver pulls it straight in between.
+- When should a knot lock: by itself once it is tight, or when the user says so?
 - Should Reset keep the choice of single or doubled ropes, like the thickness?
 - Default rope thickness: 6 mm now, about 10 mm suggested.
 - Rope colour: blue for contrast now. Natural jute instead?
@@ -195,6 +202,7 @@ T tightens, M mirrors pulls, O stops at ropes, P pins, H returns to the starting
 
 ## Done
 
+- No new version: an experiment with ropes as real strands in 3D, with `npm run ropes3d`. Results in `ROPES3D.md`
 - 0.12.3: knots stay tied, however often Tighten is pressed. The red rope no longer passes through a blue one in a tight hitch
 - No new version: eleven classical knots tied, tightened and measured, with `npm run knots`. Results in `KNOTS.md`
 - 0.12.2: T tightens like the Tighten button. Meanwhile, dragging rotates the view. H returns to the starting view, O switches "Stop at ropes", and a Shortcuts button or ? lists every key

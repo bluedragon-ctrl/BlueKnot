@@ -102,7 +102,8 @@ export function findVisits({ network, flat }: Scene, part: ShapePart): Visit[] {
       if (toBack * (toBack - step.across) < 0) {
         const at = i + toBack / step.across;
         const sign = step.across > 0 ? 1 : -1;
-        add({ rope: OBJECT, at: a.up, other: rope, sign }, { rope, at, other: OBJECT, sign });
+        const up = a.up + (step.up * toBack) / step.across;
+        add({ rope: OBJECT, at: up, other: rope, sign }, { rope, at, other: OBJECT, sign });
       }
       flat.forEach((other, k) => {
         const theirs = map[k] as MapPoint[];

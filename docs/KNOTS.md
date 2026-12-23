@@ -55,9 +55,9 @@ A reef knot was expected to be impossible, as it needs two ends. Tied around the
 
 ## Recommendation
 
-1. **Now try a finishing step in 3D, only for tight knots.** It starts from the ropes as they lie, with the crossings known, and pushes strands apart until none overlap. One experiment with three knots is enough to judge: overhand knot, figure-eight and clove hitch.
-2. **Ready-made shapes are the second choice.** The engine keeps knots well enough to recognise them. But each knot needs its own shape for each thing inside it, and for single and doubled rope. All eleven knots have the same fault, so one general solution is worth trying first.
-3. **Simulating all ropes in 3D is not needed for this.** The rest of the rope lies well, and it could bring back jitter.
+**Calculate ropes as real strands in 3D.** An experiment did that with all 132 cases: every knot stays tied, and strands overlap by about 1.5% instead of 95%. See `ROPES3D.md`.
+
+Before, this document recommended a finishing step only for tight knots, and said that simulating all ropes in 3D is not needed. That was only about how tight knots look. Ropes in 3D also make most rules about crossings unnecessary, and later objects need rope that runs through free space.
 
 ## How it was checked
 

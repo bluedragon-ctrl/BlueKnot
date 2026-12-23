@@ -40,8 +40,12 @@ export interface Options {
   readonly grip: number;
   /** The least where strands touch. Each point finds its own between both. */
   readonly loosest: number;
+  /** Rope runs along itself in every so many rounds. */
+  readonly slides: number;
   /** How often contacts are gone through in each round. */
   readonly passes: number;
+  /** How far rope that touches something may go in one round, in thicknesses. */
+  readonly calm: number;
   /** How much of the push of contacts carries over to the next round. */
   readonly memory: number;
 }
@@ -53,7 +57,9 @@ export const DEFAULTS: Options = {
   hold: 0.1,
   grip: 30,
   loosest: 0.3,
+  slides: 3,
   passes: 6,
+  calm: 0.1,
   memory: 0.9,
 };
 
@@ -114,7 +120,7 @@ export class Ropes {
   /** How far contacts push each point, which carries over from round to round. */
   private push: Float64Array;
   private wish: Float64Array;
-  /** Distance from each point to the nearest strand surface that it could hit, with the margin. */
+  /** Distance from each point to the centre line of the nearest strand that it could hit. */
   private room: Float64Array;
   /** How strongly each point holds on to its place, and how much it was touched lately. */
   private holds: Float64Array;
@@ -141,11 +147,12 @@ export class Ropes {
   /** Rounds left until the rope has its full thickness. */
   private growing = 0;
   private margin = 0;
-  /** Deepest overlap and furthest movement in the last round, in centimetres. */
+  /** Furthest movement in the last round, in centimetres. */
   moved = 0;
   readonly part: ShapePart | undefined;
   readonly options: Options;
   searches = 0;
+  private rounds = 0;
 
   constructor(
     inputs: readonly StrandInput[],
@@ -289,7 +296,7 @@ export class Ropes {
     this.pull(most);
     this.separate();
     this.move(most);
-    this.slide();
+    if (this.rounds++ % this.options.slides === 0) this.slide();
   }
 
   /** Rope laid thinner than it is gets thicker, slowly enough for strands to make room. */
@@ -322,6 +329,7 @@ export class Ropes {
   /** Spreads the points of each strand evenly along it, as if rope ran without friction. */
   private slide() {
     const { z } = this;
+    let furthest = 0;
     for (const { first, count, rests } of this.stretches) {
       if (rests) continue;
       const each = lengthOf(z, first, count) / (count - 1);
@@ -337,9 +345,16 @@ export class Ropes {
           piece = distanceOf(old, i, i + 1);
         }
         const t = piece > 0 ? Math.min(1, (at - passed) / piece) : 0;
-        curve(old, count, i, t, z, (first + n) * 3);
+        const k = (first + n) * 3;
+        curve(old, count, i, t, z, k);
+        const x = (z[k] as number) - (old[n * 3] as number);
+        const y = (z[k + 1] as number) - (old[n * 3 + 1] as number);
+        const w = (z[k + 2] as number) - (old[n * 3 + 2] as number);
+        furthest = Math.max(furthest, x * x + y * y + w * w);
       }
     }
+    // Points that moved along the rope are near other points now, so the pairs change as well.
+    this.travelled += Math.sqrt(furthest);
   }
 
   /** Each strand gets as short as it can, held back by where it is and by what pushes it. */
@@ -550,7 +565,9 @@ export class Ropes {
       const y = (wish[k + 1] as number) - (z[k + 1] as number);
       const w = (wish[k + 2] as number) - (z[k + 2] as number);
       const distance = Math.sqrt(x * x + y * y + w * w);
-      const limit = Math.min(most, SAFE * (room[i] as number));
+      const { thickness } = this.strands[this.strandOf[i] as number] as Strand;
+      const calm = (this.touched[i] as number) > 0.5 ? this.options.calm : 1;
+      const limit = Math.min(most, SAFE * (room[i] as number), calm * thickness);
       const by = distance > limit ? limit / distance : 1;
       shift(z, k, x, y, w, by);
       // A point that keeps going the same way may go faster. One that turns back has to slow down.
@@ -613,10 +630,28 @@ export class Ropes {
                   continue;
                 }
                 if (fixed && (strands[s] as Strand).fixed) continue;
-                if (isIgnored(strands[s] as Strand, strand)) continue;
+                // Most are too far away, which the middles of both pieces show already.
+                const far =
+                  ((z[i * 3] as number) +
+                    (z[i * 3 + 3] as number) -
+                    (z[j * 3] as number) -
+                    (z[j * 3 + 3] as number)) **
+                    2 +
+                  ((z[i * 3 + 1] as number) +
+                    (z[i * 3 + 4] as number) -
+                    (z[j * 3 + 1] as number) -
+                    (z[j * 3 + 4] as number)) **
+                    2 +
+                  ((z[i * 3 + 2] as number) +
+                    (z[i * 3 + 5] as number) -
+                    (z[j * 3 + 2] as number) -
+                    (z[j * 3 + 5] as number)) **
+                    2;
+                if (far > 4 * cell * cell) continue;
                 nearest(z, i, j, SCRATCH, 0);
                 const touching = (thickness + (strands[s] as Strand).thickness) / 2;
-                if ((SCRATCH[5] as number) < touching + 2 * this.margin) this.addPair(i, j);
+                if ((SCRATCH[5] as number) >= touching + 2 * this.margin) continue;
+                if (!isIgnored(strands[s] as Strand, strand)) this.addPair(i, j);
               }
             }
           }

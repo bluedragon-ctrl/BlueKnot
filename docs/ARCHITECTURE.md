@@ -2,6 +2,8 @@
 
 Status: approved. See `docs/ROADMAP.md` for what is implemented.
 
+**About to change:** ropes will become real strands in 3D, step by step. This document describes the app as it is. `docs/ROPES3D.md` describes the experiment, the steps, and which principles change.
+
 BlueKnot simulates decorative rope tying around 3D objects. The user wraps, hooks and knots a rope with semi-automatic help. Visual plausibility and stability matter more than physical accuracy.
 
 ## 1. Principles
@@ -31,7 +33,7 @@ What would make us change a choice:
 | Signal | Change |
 |---|---|
 | Pulling still feels stiff or jittery after tuning | More geometric approach, less simulation |
-| Loose rope needs full collision with itself | Try Rapier for the loose rope only |
+| Loose rope needs full collision with itself | Happened. Our own solver in 3D works, see `ROPES3D.md` |
 | Solver too slow | Move it to a Web Worker, then to WebAssembly |
 | Renderer bugs block us | Switch to `WebGLRenderer`, before custom shaders exist |
 | UI grows into lessons and libraries | Add Svelte or React |

@@ -99,7 +99,8 @@ function visitsOf(strands: readonly StrandInput[], part: ShapePart): Visit[] {
       if (toBack * (toBack - step.across) < 0) {
         const at = i + toBack / step.across;
         const sign = step.across > 0 ? 1 : -1;
-        add({ rope: OBJECT, at: a.up, other: rope, sign }, { rope, at, other: OBJECT, sign });
+        const up = a.up + (step.up * toBack) / step.across;
+        add({ rope: OBJECT, at: up, other: rope, sign }, { rope, at, other: OBJECT, sign });
       }
       strands.forEach((other, m) => {
         if (m > k) return;
@@ -112,6 +113,10 @@ function visitsOf(strands: readonly StrandInput[], part: ShapePart): Visit[] {
           const start = fromTo(a, b);
           const theirStep = fromTo(b, b2);
           const area = step.across * theirStep.up - step.up * theirStep.across;
+          // Pieces of a perfectly straight rope lie in one line. Rounding must not make them cross.
+          const size =
+            Math.hypot(step.across, step.up) * Math.hypot(theirStep.across, theirStep.up);
+          if (Math.abs(area) < 1e-9 * size) continue;
           const s = (start.across * theirStep.up - start.up * theirStep.across) / area;
           const t = (start.across * step.up - start.up * step.across) / area;
           if (!(s >= 0 && s < 1 && t >= 0 && t < 1)) continue;
