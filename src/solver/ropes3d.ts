@@ -747,26 +747,31 @@ export class Ropes {
         const x = place(i * 3);
         const y = place(i * 3 + 1);
         const w = place(i * 3 + 2);
-        const seen: number[] = [];
+        // Rope is searched thousands of times here, so nothing is made anew for a single pair.
+        const a = i * 3;
+        const mx = (z[a] as number) + (z[a + 3] as number);
+        const my = (z[a + 1] as number) + (z[a + 4] as number);
+        const mw = (z[a + 2] as number) + (z[a + 5] as number);
+        let looked = 0;
         for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             for (let dw = -1; dw <= 1; dw++) {
               const h = hash(x + dx, y + dy, w + dw);
-              if (seen.includes(h)) continue;
-              seen.push(h);
+              // Two cells can share a list, which must be gone through only once.
+              let n = 0;
+              while (n < looked && SEEN[n] !== h) n++;
+              if (n < looked) continue;
+              SEEN[looked++] = h;
               for (let j = heads[h] as number; j >= 0; j = next[j] as number) {
                 const s = strandOf[j] as number;
                 const own = s === strandOf[i];
                 if (own && (passed[i] as number) - (passed[j + 1] as number) < bend) continue;
                 if (fixed && (strands[s] as Strand).fixed) continue;
                 // Most are too far away, which the middles of both pieces show already.
-                const [a, b] = [i * 3, j * 3];
-                const far = (axis: number) =>
-                  (z[a + axis] as number) +
-                  (z[a + axis + 3] as number) -
-                  (z[b + axis] as number) -
-                  (z[b + axis + 3] as number);
-                const [fx, fy, fw] = [far(0), far(1), far(2)];
+                const b = j * 3;
+                const fx = mx - (z[b] as number) - (z[b + 3] as number);
+                const fy = my - (z[b + 1] as number) - (z[b + 4] as number);
+                const fw = mw - (z[b + 2] as number) - (z[b + 5] as number);
                 if (fx * fx + fy * fy + fw * fw > 4 * cell * cell) continue;
                 nearest(z, i, j, SCRATCH, 0);
                 const touching = (thickness + (strands[s] as Strand).thickness) / 2;
@@ -855,6 +860,8 @@ export const isIgnored = (a: Named, b: Named): boolean =>
   (a.ignores?.has(b.name) || b.ignores?.has(a.name)) ?? false;
 
 const SCRATCH = new Float64Array(6);
+/** The lists already gone through for one piece, out of its cell and those around it. */
+const SEEN = new Int32Array(27);
 
 /** A place on a smooth curve through the points, after point `i`. Straight lines would cut corners. */
 export function curve(
