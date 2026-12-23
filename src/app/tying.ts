@@ -213,6 +213,13 @@ export function createTying(
   let busy = false;
   let lastDrag: DragRecord | undefined;
   const cache: LooseCache = new Map();
+  /**
+   * Where ropes are worked out beside the drawing, that takes long enough to keep the results of
+   * every thickness and number of strands. Each is stored by all it depends on.
+   */
+  const forgetOthers = () => {
+    if (!calculator.solve) cache.clear();
+  };
 
   const tieWith = (extra: readonly Step[]): Tie => {
     const tie = createStartingTie(thickness, strands);
@@ -625,7 +632,7 @@ export function createTying(
     },
     setThickness(value) {
       thickness = value;
-      cache.clear();
+      forgetOthers();
       rebuild();
     },
     setIn3D(value) {
@@ -635,7 +642,7 @@ export function createTying(
     },
     setStrands(choice) {
       strands = { ...strands, ...choice };
-      cache.clear();
+      forgetOthers();
       rebuild();
     },
     reset() {
