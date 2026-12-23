@@ -157,11 +157,8 @@ Order may change after each review.
 
 ## Keyboard shortcuts
 
-M mirrors pulls, P pins, T tightens, R reports a problem. Proposed next, waiting for the user's choice:
+T tightens, M mirrors pulls, O stops at ropes, P pins, H returns to the starting view, R reports a problem, and ? or the Shortcuts button lists them all. Ideas for later:
 
-- [ ] A key that returns to the starting view, as there is no way back after rotating and zooming.
-- [ ] O for "Stop at ropes", so it can be switched while a rope is held.
-- [ ] A list of all shortcuts on screen, opened with ? or a button. Now they are only shown when hovering.
 - With their features: Ctrl+Z and Ctrl+Y for undo and redo, Ctrl+S for save, S for "Single strand", N for a new rope. Read Z and Y from the letter typed, not the key's position, as Czech and German keyboards swap them.
 - Left out on purpose: Reset, which would wipe everything with one key while there is no undo, and the thickness and single rope switches, which are rarely used.
 
@@ -183,7 +180,7 @@ M mirrors pulls, P pins, T tightens, R reports a problem. Proposed next, waiting
 
 ## Done
 
-- 0.12.2: T tightens like the Tighten button. Meanwhile, dragging rotates the view
+- 0.12.2: T tightens like the Tighten button. Meanwhile, dragging rotates the view. H returns to the starting view, O switches "Stop at ropes", and a Shortcuts button or ? lists every key
 - 0.12.1: a red rope tightened under the blue ropes against a knot no longer makes them shoot up beside it. Problem reports no longer call it wrong when a rope goes over a knot because nothing fits underneath
 - 0.12.0: places and stretches of the red rope can be pinned, so that Tighten leaves them alone
 - 0.11.0: the blue ropes and the red one can be single or doubled. A loop pulled back from under a rope no longer stays hooked. Ropes no longer sink a little into those they cross

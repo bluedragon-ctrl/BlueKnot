@@ -17,12 +17,39 @@
       <label title="A red rope with one strand instead of two"><input id="single-red" type="checkbox" disabled /> Single red rope</label>
       <label title="Shortcut: M"><input id="mirror" type="checkbox" disabled /> Mirror pulls</label>
       <label title="Or hold Shift while dragging the red rope"><input id="under" type="checkbox" disabled /> Go under</label>
-      <label title="Parts of the red rope stop at ropes instead of passing over or under them"><input id="stop" type="checkbox" disabled /> Stop at ropes</label>
+      <label title="Parts of the red rope stop at ropes instead of passing over or under them. Shortcut: O"><input id="stop" type="checkbox" disabled /> Stop at ropes</label>
       <label title="Drag along the red rope to pin that stretch. A click pins one place, or removes a pin. Shortcut: P"><input id="pin" type="checkbox" disabled /> Pin rope</label>
       <button id="tighten" type="button" title="Press and hold. A short click takes out a little. Shortcut: T" disabled>Tighten</button>
       <button id="reset" type="button" disabled>Reset</button>
       <button id="report" type="button" title="Shortcut: R" disabled>Report problem</button>
+      <button type="button" title="Shortcut: ?" popovertarget="shortcuts">Shortcuts</button>
     </form>
+    <dialog id="shortcuts" popover aria-labelledby="shortcuts-title">
+      <h2 id="shortcuts-title">Shortcuts</h2>
+      <dl>
+        <dt>T</dt>
+        <dd>Hold to tighten, tap to tighten a little</dd>
+        <dt>Shift</dt>
+        <dd>Go under, while dragging the red rope</dd>
+        <dt>Space</dt>
+        <dd>Turn the view, while holding a rope. The right button does the same</dd>
+        <dt>Esc</dt>
+        <dd>Put a held rope back</dd>
+        <dt>M</dt>
+        <dd>Mirror pulls</dd>
+        <dt>O</dt>
+        <dd>Stop at ropes</dd>
+        <dt>P</dt>
+        <dd>Pin rope</dd>
+        <dt>H</dt>
+        <dd>Back to the starting view</dd>
+        <dt>R</dt>
+        <dd>Report a problem</dd>
+        <dt>?</dt>
+        <dd>Show or hide this list</dd>
+      </dl>
+      <button type="button" popovertarget="shortcuts" popovertargetaction="hide">Close</button>
+    </dialog>
     <form id="report-panel" autocomplete="off" hidden>
       <p>Click the place that looks wrong. Drag to turn the view.</p>
       <label for="note">What is wrong? (optional)</label>

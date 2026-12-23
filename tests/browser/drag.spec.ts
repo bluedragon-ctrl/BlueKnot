@@ -346,6 +346,47 @@ test('a hooked rope pulls the blue ropes open when tightened', async ({ page }, 
   expect(errors).toEqual([]);
 });
 
+test('lists the shortcuts, switches with O and returns to the starting view with H', async ({
+  page,
+}, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const list = page.getByRole('heading', { name: 'Shortcuts' });
+  await page.keyboard.press('?');
+  await expect(list).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('shortcuts.png') });
+  await page.keyboard.press('?');
+  await expect(list).toBeHidden();
+  await page.getByRole('button', { name: 'Shortcuts' }).click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+
+  await page.keyboard.press('o');
+  await expect(page.getByLabel('Stop at ropes')).toBeChecked();
+  await page.keyboard.press('o');
+  await expect(page.getByLabel('Stop at ropes')).not.toBeChecked();
+
+  // The blue ropes halfway between the upper two knots, as columns of the picture.
+  const blue = async () => {
+    const row = await coloursAt(page, 430, 290, 90);
+    return row.map(([red = 0, , b = 0]) => (b - red > 30 ? '#' : '.')).join('');
+  };
+  await page.mouse.move(850, 200);
+  await expect.poll(blue, { timeout: 60_000 }).toContain('#');
+  await page.waitForTimeout(1000);
+  const start = await blue();
+  await page.mouse.down();
+  await page.mouse.move(700, 250, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(blue, { timeout: 30_000 }).not.toBe(start);
+  // While the view is still coasting.
+  await page.keyboard.press('h');
+  await expect.poll(blue, { timeout: 30_000 }).toBe(start);
+  await page.waitForTimeout(1000);
+  expect(await blue()).toBe(start);
+  expect(errors).toEqual([]);
+});
+
 test('the right button rotates over a rope', async ({ page }, testInfo) => {
   await open(page, testInfo.project.metadata);
   const status = page.locator('#status');

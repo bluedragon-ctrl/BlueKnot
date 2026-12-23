@@ -6,6 +6,7 @@ import { createCylinder } from '../shapes/cylinder.ts';
 import { connectSlider } from '../ui/slider.ts';
 import { connectDragging, type DragMessage } from './dragging.ts';
 import { connectReporting } from './reporting.ts';
+import { connectShortcuts } from './shortcuts.ts';
 import { connectTightening } from './tightening.ts';
 import { createTying, type TightenState } from './tying.ts';
 
@@ -20,6 +21,7 @@ const singleBlue = document.querySelector<HTMLInputElement>('#single-blue');
 const singleRed = document.querySelector<HTMLInputElement>('#single-red');
 const tighten = document.querySelector<HTMLButtonElement>('#tighten');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
+const shortcuts = document.querySelector<HTMLElement>('#shortcuts');
 if (
   !container ||
   !status ||
@@ -31,7 +33,8 @@ if (
   !singleBlue ||
   !singleRed ||
   !tighten ||
-  !reset
+  !reset ||
+  !shortcuts
 ) {
   throw new Error('index.html is missing one of its elements');
 }
@@ -113,7 +116,7 @@ try {
     },
     onClose: () => showMessage({ kind: 'idle' }),
   });
-  connectDragging(created, tying, cylinder, {
+  const dragging = connectDragging(created, tying, cylinder, {
     isMirrored: () => mirror.checked,
     isUnder: () => under.checked,
     isStopping: () => stop.checked,
@@ -133,11 +136,14 @@ try {
   under.disabled = false;
   stop.disabled = false;
   pin.disabled = false;
-  window.addEventListener('keydown', (event) => {
-    if (reporting.isOpen) return;
-    if (event.repeat || event.ctrlKey || event.metaKey) return;
-    if (event.code === 'KeyM') mirror.checked = !mirror.checked;
-    if (event.code === 'KeyP') pin.checked = !pin.checked;
+  connectShortcuts({
+    view: created,
+    list: shortcuts,
+    mirror,
+    pin,
+    stop,
+    isReporting: () => reporting.isOpen,
+    isHolding: () => dragging.isHolding,
   });
   const chooseStrands = () => {
     tightening.stop();

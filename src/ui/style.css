@@ -72,6 +72,35 @@ body {
   pointer-events: none;
 }
 
+#shortcuts {
+  padding: 14px 20px;
+  border: none;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 95%);
+  color: inherit;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 20%);
+}
+
+#shortcuts h2 {
+  margin: 0 0 10px;
+  font-size: 1.1em;
+}
+
+#shortcuts dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 22em);
+  gap: 4px 16px;
+  margin: 0 0 12px;
+}
+
+#shortcuts dt {
+  font-weight: 600;
+}
+
+#shortcuts dd {
+  margin: 0;
+}
+
 #controls[inert] {
   opacity: 0.5;
 }
