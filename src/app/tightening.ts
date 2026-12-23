@@ -7,13 +7,19 @@ const CLICK = 2;
 /** Longest time one picture counts for, in seconds, so a pause does not cause a jump. */
 const LONGEST_FRAME = 0.05;
 
-/** Tightens a rope while the button is held down. */
+export interface TighteningOptions {
+  /** The shortcut does nothing now, for example while a problem is being reported. */
+  readonly isPaused: () => boolean;
+  readonly onState: (state: TightenState) => void;
+}
+
+/** Tightens a rope while the button or the T key is held down. */
 export function connectTightening(
   button: HTMLButtonElement,
   tying: Tying,
   rope: string,
-  onState: (state: TightenState) => void,
-): void {
+  { isPaused, onState }: TighteningOptions,
+): { readonly stop: () => void } {
   let active: { tightening: Tightening; held: boolean; amount: number; time: number } | undefined;
 
   const stop = () => {
@@ -37,6 +43,8 @@ export function connectTightening(
       active.held = true;
       return;
     }
+    // A rope held with the mouse must be let go first.
+    if (tying.busy) return;
     const time = performance.now();
     active = { tightening: tying.startTightening(rope), held: true, amount: 0, time };
     requestAnimationFrame(step);
@@ -61,7 +69,17 @@ export function connectTightening(
   button.addEventListener('keyup', (event) => {
     if (isPress(event)) release();
   });
+  // The position of the key, so it is the same on every keyboard layout that has a T there.
+  window.addEventListener('keydown', (event) => {
+    if (event.code !== 'KeyT' || event.repeat || isPaused()) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    press();
+  });
+  window.addEventListener('keyup', (event) => {
+    if (event.code === 'KeyT') release();
+  });
   // Something else is being used now, which must not find an unfinished step.
   button.addEventListener('blur', stop);
   window.addEventListener('blur', stop);
+  return { stop };
 }
