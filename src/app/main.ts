@@ -118,11 +118,15 @@ try {
     isUnder: () => under.checked,
     isStopping: () => stop.checked,
     isPinning: () => pin.checked,
-    isPaused: () => reporting.isOpen,
+    // While tightening, a drag rotates the view.
+    isPaused: () => reporting.isOpen || tying.busy,
     onMessage: showMessage,
   });
-  connectTightening(tighten, tying, 'P', (state) => {
-    status.textContent = `${describeTightening(state)} · ${created.backend}`;
+  const tightening = connectTightening(tighten, tying, 'P', {
+    isPaused: () => reporting.isOpen,
+    onState: (state) => {
+      status.textContent = `${describeTightening(state)} · ${created.backend}`;
+    },
   });
   tighten.disabled = false;
   mirror.disabled = false;
@@ -136,6 +140,7 @@ try {
     if (event.code === 'KeyP') pin.checked = !pin.checked;
   });
   const chooseStrands = () => {
+    tightening.stop();
     tying.setStrands({ fixed: singleBlue.checked ? 1 : 2, loose: singleRed.checked ? 1 : 2 });
   };
   singleBlue.addEventListener('change', chooseStrands);
@@ -145,6 +150,7 @@ try {
   singleBlue.disabled = false;
   singleRed.disabled = false;
   reset.addEventListener('click', () => {
+    tightening.stop();
     singleBlue.checked = false;
     singleRed.checked = false;
     tying.reset();
@@ -152,6 +158,7 @@ try {
   reset.disabled = false;
   const range = { min: ROPE_THICKNESS.min * 10, max: ROPE_THICKNESS.max * 10 };
   connectSlider('#thickness', range, (millimetres) => {
+    tightening.stop();
     tying.setThickness(millimetres / 10);
   });
   showMessage({ kind: 'idle' });

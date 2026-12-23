@@ -219,6 +219,40 @@ test('tightens the loose rope while the button is held', async ({ page }, testIn
   expect(errors).toEqual([]);
 });
 
+test('tightens the loose rope with the T key', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  const amount = async () =>
+    Number(/([\d.]+) cm tightened/.exec((await status.textContent()) ?? '')?.[1]);
+
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  for (const [x, y] of [
+    [546, 270],
+    [400, 270],
+    [400, 330],
+    [546, 340],
+  ] as const) {
+    await page.mouse.move(x, y, { steps: 10 });
+  }
+  await expect(status).toContainText('rope left');
+  // Nothing happens while the mouse holds a rope.
+  await page.keyboard.press('t');
+  await page.waitForTimeout(500);
+  await expect(status).toContainText('Esc to cancel');
+  await page.mouse.up();
+
+  await page.keyboard.press('t');
+  await expect.poll(amount).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(500);
+  expect(await amount()).toBeLessThan(5);
+
+  await page.keyboard.down('t');
+  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 120_000 });
+  await page.keyboard.up('t');
+  expect(errors).toEqual([]);
+});
+
 test('pins the loose rope, so that it stays when tightened', async ({ page }, testInfo) => {
   const errors = await open(page, testInfo.project.metadata);
   const status = page.locator('#status');

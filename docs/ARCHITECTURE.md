@@ -318,7 +318,7 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Shift while dragging the loose rope, or the "Go under" switch | Pass under the next rope instead of over it |
 | "Stop at ropes" switch | A moved part of the loose rope stops at ropes instead of passing them |
 | Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
-| Hold the Tighten button | Take slack out of the loose rope. A click takes out about 2 cm |
+| Hold the Tighten button or T | Take slack out of the loose rope. A click or tap takes out about 2 cm. Dragging meanwhile rotates the view |
 | Esc while holding a rope | Cancel |
 | "Single blue ropes", "Single red rope" switches | One strand instead of two, until reset. The tie is worked out again from its steps |
 | M | Mirror pulls on or off |
