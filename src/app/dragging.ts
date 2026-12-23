@@ -22,6 +22,8 @@ export interface DraggingOptions {
   readonly isMirrored: () => boolean;
   /** Whether the user chose to go under without holding Shift. */
   readonly isUnder: () => boolean;
+  /** Ropes cannot be taken now, so every drag rotates the view. */
+  readonly isPaused: () => boolean;
   readonly onMessage: (message: DragMessage) => void;
 }
 
@@ -54,7 +56,7 @@ export function connectDragging(
   view: View,
   tying: Tying,
   part: ShapePart,
-  { isMirrored, isUnder, onMessage }: DraggingOptions,
+  { isMirrored, isUnder, isPaused, onMessage }: DraggingOptions,
 ): void {
   const { element } = view;
   let active: ActiveDrag | undefined;
@@ -125,7 +127,7 @@ export function connectDragging(
   };
 
   const onDown = (event: PointerEvent) => {
-    if (active || event.button !== 0 || event.target !== element) return;
+    if (active || isPaused() || event.button !== 0 || event.target !== element) return;
     const pointer = position(event);
     const target = pick(view, tying, pointer, event.pointerType);
     if (!target) return;
@@ -184,7 +186,7 @@ export function connectDragging(
   };
 
   const hover = (pointer: ScreenPoint, pointerType: string) => {
-    const target = pick(view, tying, pointer, pointerType);
+    const target = isPaused() ? undefined : pick(view, tying, pointer, pointerType);
     const key = target && JSON.stringify(target.grip);
     if (key === hovered) return;
     hovered = key;

@@ -1,6 +1,6 @@
 {
   "name": "blueknot",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "playwright test",
+    "report": "node tools/report.ts",
     "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",

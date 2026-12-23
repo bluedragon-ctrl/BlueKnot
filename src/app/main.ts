@@ -5,6 +5,7 @@ import { createView, type View } from '../render/view.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { connectSlider } from '../ui/slider.ts';
 import { connectDragging, type DragMessage } from './dragging.ts';
+import { connectReporting } from './reporting.ts';
 import { connectTightening } from './tightening.ts';
 import { createTying, type TightenState } from './tying.ts';
 
@@ -80,9 +81,17 @@ try {
   const showMessage = (message: DragMessage) => {
     status.textContent = `${describeDrag(message)} · ${created.backend}`;
   };
+  const reporting = connectReporting(created, tying, cylinder, {
+    app: { version, build: __BUILD__, backend: created.backend },
+    onMessage: (text) => {
+      status.textContent = `${text} · ${created.backend}`;
+    },
+    onClose: () => showMessage({ kind: 'idle' }),
+  });
   connectDragging(created, tying, cylinder, {
     isMirrored: () => mirror.checked,
     isUnder: () => under.checked,
+    isPaused: () => reporting.isOpen,
     onMessage: showMessage,
   });
   connectTightening(tighten, tying, 'P', (state) => {
@@ -92,6 +101,7 @@ try {
   mirror.disabled = false;
   under.disabled = false;
   window.addEventListener('keydown', (event) => {
+    if (reporting.isOpen) return;
     if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey) {
       mirror.checked = !mirror.checked;
     }

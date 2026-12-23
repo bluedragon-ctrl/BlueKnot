@@ -304,12 +304,30 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Hold the Tighten button | Take slack out of the loose rope. A click takes out about 2 cm |
 | Esc while holding a rope | Cancel |
 | M | Mirror pulls on or off |
+| R, or the Report problem button | Mark and save a problem |
 
 If the pointer leaves the object, the rope stays at the nearest visible edge. After rotating, dragging continues from where the rope is on screen.
 
 Input uses pointer events, so mouse, pen and touch share one path. Hover must never be the only way to discover an action.
 
-## 9. Testing
+## 9. Problem reports
+
+A report lets a problem seen on screen be repeated elsewhere. It is a compressed JSON file with:
+
+- the tie, which gives the ropes after every step
+- the rope positions and crossings on screen, only to check that the replay matches them
+- the last drag with every mouse position, for problems that are gone after letting go
+- the marked place, a note, a picture, the viewing direction and the app version
+
+Nothing is sent anywhere. The file goes to the user's downloads.
+
+`npm run report` replays the newest report there, or the file given after `--`. After each step it lists the crossings, the deepest overlaps between drawn strands, and crossings drawn in the wrong order. If the replay differs from the screen, it says so.
+
+A report belongs to the version that made it, so it does not fix the tie format. To replay an old one, check out that version. A solver bug found this way becomes a test with the steps from the report.
+
+`solver/inspect.ts` does the measuring, on the same strand lines that are drawn.
+
+## 10. Testing
 
 | Level | Checks |
 |---|---|
@@ -322,11 +340,12 @@ Input uses pointer events, so mouse, pen and touch share one path. Hover must ne
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
 | Repeatability | Same steps twice give identical numbers; undo equals replay |
 | Release jump | Difference between the dragged and the settled result stays small |
+| Reports | A saved report replays to the same ropes, in Node as in the browser. Overlaps and wrong order are found |
 | Browser | App starts, the scene draws, one full drag works, with WebGPU and with WebGL 2 |
 
 Whether it *feels* good cannot be tested automatically. That is judged by trying it.
 
-## 10. Decisions for the prototype
+## 11. Decisions for the prototype
 
 1. **Each side is pulled separately.** An optional "mirror" switch applies the same pull to the other side.
 2. **Starting slack** is enough to open each section to a chosen maximum width, adjustable in the prototype.

@@ -67,3 +67,29 @@ body {
   margin: 0;
   pointer-events: none;
 }
+
+#controls[inert] {
+  opacity: 0.5;
+}
+
+#report-panel:not([hidden]) {
+  position: fixed;
+  left: 16px;
+  top: 72px;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 85%);
+}
+
+#report-panel p {
+  margin: 0;
+}
+
+#report-panel textarea {
+  font: inherit;
+  resize: vertical;
+}

@@ -6,7 +6,14 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.8.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.9.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
+
+**Report problem** (or R) saves what is on screen as a file, with everything done since the last reset. `npm run report` replays it and says where ropes cut into each other or lie in the wrong order. See `ARCHITECTURE.md`, section 9.
+
+**Waiting for the user's review of problem reports (0.9.0).** To try:
+
+- When ropes merge or pass through each other, let go, press R, click the place and save. Then tell Claude that there is a new report.
+- For something seen only while dragging, let go or press Esc and report at once. The last drag is included.
 
 **Waiting for the user's review of moving the red rope (0.8.0).** To try:
 
@@ -39,9 +46,9 @@ Known weak points:
 
 Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
 
-## Next: pull a loop over or under (0.9.0)
+## Next: pull a loop over or under (0.10.0)
 
-Start after the review of 0.8.0. A moved part of the red rope passes over other ropes, or under them with Shift, as the end does. Needed for slipped knots, bows and chain-like ties.
+Start after the review of 0.8.0, and after looking at the reports from it. A moved part of the red rope passes over other ropes, or under them with Shift, as the end does. Needed for slipped knots, bows and chain-like ties.
 
 - [ ] Let a held part cross ropes in `solver/movePart.ts`. A loop pulled across a rope makes two new crossings, both over or both under. `drag` in `solver/tighten.ts` refuses them now, as `fresh` in `keepCrossings`.
 - [ ] Store the choice in the `move` step. Several ropes can be crossed in one drag, some over and some under. Each crossing keeps its choice, as for a wrap in `solver/crossings.ts`.
@@ -50,7 +57,7 @@ Start after the review of 0.8.0. A moved part of the red rope passes over other 
 
 **Stop for review.**
 
-## Then: single ropes (0.10.0)
+## Then: single ropes (0.11.0)
 
 Choose for each rope whether it is single or doubled.
 
@@ -68,8 +75,9 @@ Found in a review of the rope code. Not planned into a version yet.
 1. **Tight hand-tied knots sink into the ropes under them** (`stackRopes.ts`). To see it: tie an overhand knot around the blue ropes at 6 mm or thicker, and tighten. A hitch at 16 mm does it before tightening.
    - [ ] Fix the height limit in `highestLifts`. It uses the first contact with each rope, often a glancing one, instead of the strongest. A trial kept all tests passing but improved the knots only a little.
    - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Decide this together with "Judge hand-tied knots". Proposed: swap in ready-made shapes for common knots.
-   - [ ] Measure between the drawn strands in the stacking tests, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
+   - [ ] Measure between the drawn strands in the stacking tests, with `inspectRopes` in `solver/inspect.ts`, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
    - The user finds this the weakest part of the look. Options, in the order proposed: a finishing step that pushes the strands of a knot apart in 3D, as an experiment first, or ready-made shapes for common knots.
+   - Measured with `inspectRopes`: tight overhand knots cut 84 to 100% of a strand into themselves at 4, 10 and 16 mm. In the one around the blue ropes, one crossing is even drawn in the wrong order.
    - Asking for more room between crossings does not help. Tried with up to 2.5 times as much, before bends were limited.
 
 ## After that
@@ -129,6 +137,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.9.0: problem reports. A marked place, a note, a picture and all actions are saved as a file, which can be replayed and measured. A tightened rope is now also the same when another browser rounds the last digits differently
 - 0.8.0: any part of the red rope can be moved, for example to open a loop. Where ropes cross, the one on top is taken
 - 0.7.1: ropes have a smallest bend radius, so doubled rope no longer folds and pinches. Tight knots are more reliable, as crossings of nearly parallel ropes are counted exactly
 - 0.7.0: a hooked rope pulls blue sections open, when tightened or dragged by its end. Crossings close to the end of a tightened rope, or against a knot, no longer change from under to over

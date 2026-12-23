@@ -17,6 +17,16 @@
       <label title="Or hold Shift while wrapping"><input id="under" type="checkbox" disabled /> Go under</label>
       <button id="tighten" type="button" title="Press and hold. A short click takes out a little" disabled>Tighten</button>
       <button id="reset" type="button" disabled>Reset</button>
+      <button id="report" type="button" title="Shortcut: R" disabled>Report problem</button>
+    </form>
+    <form id="report-panel" autocomplete="off" hidden>
+      <p>Click the place that looks wrong. Drag to turn the view.</p>
+      <label for="note">What is wrong? (optional)</label>
+      <textarea id="note" rows="3" maxlength="1000"></textarea>
+      <div>
+        <button id="report-save" type="submit">Save report</button>
+        <button id="report-cancel" type="button">Cancel</button>
+      </div>
     </form>
     <p id="status" role="status">Starting…</p>
     <p id="version"></p>

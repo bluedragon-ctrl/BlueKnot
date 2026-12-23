@@ -9,6 +9,10 @@ Web app for simulating decorative rope tying around 3D objects. Start with `docs
 - If something works badly, say so plainly and propose alternatives. Do not hide it with special cases.
 - After each increment, say what to try and what to look for.
 
+## Problem reports
+
+When the user mentions a report, run `npm run report`, and look at the picture it saves in `reports/`. Compare the marked place with the findings listed. Say when the replay differs from what the user saw.
+
 ## Backlog
 
 - Without another request, propose the item under "Next" in `docs/BACKLOG.md`.
@@ -26,6 +30,7 @@ Needs Node 26. Run `npm install` once first.
 | `npm run test:browser` | Browser tests in the installed Chrome, with WebGPU and WebGL 2 |
 | `npm run check` | Type check, lint and format check |
 | `npm run format` | Fix formatting |
+| `npm run report` | Replay the newest problem report in Downloads, or `-- <file>` |
 | `npm run build` | Production build |
 
 Before each commit, run `npm run check` and `npm test`.

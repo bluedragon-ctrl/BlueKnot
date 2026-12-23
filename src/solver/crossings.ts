@@ -113,10 +113,38 @@ function findCrossings(
   unchanged: number,
 ): Place[] {
   const along = line.along as Float64Array;
-  const places: Place[] = [];
+  return crossingPieces(line, lines, part, thickness, unchanged).flatMap((hit) => {
+    const at = mix(along, hit.index, hit.mine);
+    if (at < unchanged) return [];
+    const place = { rope: hit.other.rope, at };
+    return [hit.other === line ? { ...place, with: mix(along, hit.piece, hit.theirs) } : place];
+  });
+}
+
+/** Two pieces of rope that cross when looking down on the surface. */
+export interface CrossingPieces {
+  readonly other: RopeLine;
+  /** The loose rope's piece starts at this point, and the crossing is `mine` of the way along. */
+  readonly index: number;
+  readonly mine: number;
+  /** The same for the other rope. */
+  readonly piece: number;
+  readonly theirs: number;
+}
+
+/** Everywhere a loose rope crosses itself or ropes before it, after a place along its path. */
+export function crossingPieces(
+  line: RopeLine,
+  lines: readonly RopeLine[],
+  part: ShapePart,
+  thickness: number,
+  after = 0,
+): CrossingPieces[] {
+  const along = line.along as Float64Array;
+  const found: CrossingPieces[] = [];
   const behind = lastEarlier(line, thickness);
   for (let i = 0; i < along.length - 1; i++) {
-    if ((along[i + 1] as number) <= unchanged) continue;
+    if ((along[i + 1] as number) <= after) continue;
     const from = read(line, i);
     const step = subtract(read(line, i + 1), from);
     const normal = part.normal(from);
@@ -127,15 +155,11 @@ function findCrossings(
         if (Math.abs(a.x) > 4 || Math.abs(a.y) > 4 || Math.abs(a.z) > 4) continue;
         const b = subtract(read(other, k + 1), from);
         const hit = intersect(step, a, subtract(b, a), normal);
-        if (!hit) continue;
-        const at = mix(along, i, hit.mine);
-        if (at < unchanged) continue;
-        const place = { rope: other.rope, at };
-        places.push(other === line ? { ...place, with: mix(along, k, hit.theirs) } : place);
+        if (hit) found.push({ other, index: i, mine: hit.mine, piece: k, theirs: hit.theirs });
       }
     }
   }
-  return places;
+  return found;
 }
 
 /** Ropes that the loose end is touching. */
@@ -202,7 +226,7 @@ function pointAt(line: RopeLine, at: number): Vec3 {
   return read(line, index < 0 ? line.points.length / 3 - 1 : index);
 }
 
-function mix(values: Float64Array, index: number, t: number): number {
+export function mix(values: Float64Array, index: number, t: number): number {
   const from = values[index] as number;
   return from + ((values[index + 1] as number) - from) * t;
 }
