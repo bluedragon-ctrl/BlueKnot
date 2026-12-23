@@ -36,14 +36,15 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
 
     const drag = tying.startDrag({ kind: 'end', rope: 'P' }, 1, false);
     let first = drag.moveTo(at(0.06, 0.45));
-    for (let i = 1; i <= 10; i++) first = drag.moveTo(at(0.06 + i * 0.002, 0.45));
+    // Far enough that any slack left in the red rope is gone, and the blue ones have to open.
+    for (let i = 1; i <= 15; i++) first = drag.moveTo(at(0.06 + i * 0.002, 0.45));
     expect(first.wrap?.pulling).toBe(true);
     expect(reach(tying, 'L')).toBeGreaterThan(open + 0.2);
     // The rope does not get longer while it pulls.
     expect(ropeUsed(tying)).toBeLessThan(used + 0.5);
 
     let last = first;
-    for (let i = 11; i <= 60; i++) last = drag.moveTo(at(0.06 + i * 0.004, 0.45));
+    for (let i = 16; i <= 60; i++) last = drag.moveTo(at(0.06 + i * 0.004, 0.45));
     expect(last.wrap?.pulling).toBe(false);
     expect(Math.min(spare(tying, 'L'), spare(tying, 'R'))).toBeLessThan(0.1);
     expect(ropeUsed(tying)).toBeGreaterThan(used + 5);

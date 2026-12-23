@@ -175,14 +175,15 @@ Current limits:
 
 **Tightening** is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still, except sections it is hooked on.
 
-- Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
+- Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together, but only side by side. Two that vanish in the same round at different places each held something. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
 - A loop of the rope pulled through another loop of it, over one side and under the other, could slide out again. Real rope holds it by friction. So these crossings are kept, and the end of the loop stays where it is while the knot closes around it. This is what makes a slipped knot. Pulled out by hand, the loop no longer holds.
-- Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
+- Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other. No rope gets past the crossing of the other two, also while dragging. That would change the order of crossings on more than one of the three ropes.
 - Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too. Rope on its way under the ropes of a knot stays beside that knot, unless it also goes over them close by. Then it can lie on the knot.
 - If a crossing would still get lost, the rope there goes back and stays fixed for the rest of that press. This makes it less tight, but never unties it.
 - No strand bends to a radius smaller than its thickness (`src/solver/bend.ts`). For the centre line of a doubled rope this is one and a half times the thickness. Beyond that, the inner strand would fold back on itself.
-- Loops of a rope narrower than 8 mm get no smaller than those of a rope of that width. Rope points are 0.75 cm apart, and crossings in smaller loops would get lost. Pushing crowds rope points together, so they are spread evenly again in every round.
-- Crossings are found on a flat map of the surface (`toMap` of a shape), where every piece is compared in the same way. Ropes running almost along each other are then never counted as crossing once too often or too little, which could untie a knot. Extra pairs of crossings right beside a known one are ignored.
+- Loops of a rope narrower than 8 mm get no smaller than those of a rope of that width. Rope points start 0.75 cm apart, and crossings in smaller loops would get lost. Pushing crowds rope points together, so they are spread evenly again in every round.
+- Crossings are found on a flat map of the surface (`toMap` of a shape), where every piece is compared in the same way. Ropes running almost along each other are then never counted as crossing once too often or too little, which could untie a knot. Extra pairs of crossings right beside a known one mean nothing and are not followed. They are stored as `idle`, only so that drawing knows which rope is on top there.
+- Each press starts with the rope points and crossings the last one ended with. Only long pieces, as laid by hand, are divided. Spreading the points anew would cut the small loops of a tight knot short and untie it.
 - A small loop may disappear only when no other rope runs through it.
 - Hand-tied knots stay about one and a half rope widths open, because ropes lie in layers and every crossing needs its own place.
 
@@ -354,7 +355,7 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
 | Beside knots | A rope tightened under blue ropes against a knot lifts them by one strand only. Going over a knot is not reported as wrong |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
-| Classical knots | Eleven knots have the right crossings, stay tied when tightened, and replay gives the same. Known failures are marked, and the test says when one starts to work |
+| Classical knots | Eleven knots have the right crossings, stay tied when tightened twice, and replay gives the same. A press starts with the crossings the last one ended with. Three knots also with many short presses |
 | Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
 | Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |
 | Pinning | Pinned rope stays exactly, the rest gets tight, knots stay tied, moving it takes the pin along, an unpinned rope tightens again, replay gives the same |
@@ -367,7 +368,7 @@ A report belongs to the version that made it, so it does not fix the tie format.
 
 Everything tied by hand is tested with doubled ropes, single ropes and both mixtures. Each of these is a separate part, and GitHub runs them side by side. `npm test -- --project single` runs one of them, and `core` is everything else.
 
-Whether a knot is still the same is worked out in `app/knotIdentity.ts` with a value from knot theory, which does not depend on how the ropes lie. `npm run knots` measures the classical knots more closely, also after a second press, and takes pictures. The results are in `KNOTS.md`.
+Whether a knot is still the same is worked out in `app/knotIdentity.ts` with a value from knot theory, which does not depend on how the ropes lie. `npm run knots` measures the classical knots more closely and takes pictures. The results are in `KNOTS.md`.
 
 Whether it *feels* good cannot be tested automatically. That is judged by trying it.
 

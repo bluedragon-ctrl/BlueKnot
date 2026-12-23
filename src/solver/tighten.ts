@@ -8,7 +8,7 @@ import { createGivingWay } from './givingWay.ts';
 import { pathLength, pointScale, type RopeLine } from './layRopes.ts';
 import type { Passage, Passages } from './passing.ts';
 import { between, distanceBetween, type Route } from './route.ts';
-import { isUnder, knotSize, possibleCrossings, sameStretch, touchesKnot } from './stackRopes.ts';
+import { isUnder, knotSize, sameStretch, touchesKnot } from './stackRopes.ts';
 
 /** Distance between rope points before tightening, in centimetres. They move closer later. */
 export const SPACING = 0.75;
@@ -150,6 +150,8 @@ interface Meet {
   /** Side of the strand the rope is on afterwards. */
   readonly side: 1 | -1;
   readonly under: boolean;
+  /** As in `Crossing`. */
+  readonly idle?: true;
 }
 
 /** Two crossings with the same strand, with the rope turning back in between. */
@@ -185,7 +187,7 @@ interface Place {
 export function createTightener(input: TightenInput): Tightener {
   const { network, part } = input;
   const spec = network.ropes.get(input.rope) as RopeSpec;
-  const { points, along, pins } = (input.keepPlaces ? placesAsPoints : resample)(
+  const { points, along, pins } = (input.keepPlaces ? placesAsPoints : dividePlaces)(
     input.route,
     part,
     spec.thickness / 2,
@@ -332,7 +334,9 @@ export function createTightener(input: TightenInput): Tightener {
 
   /** Whether two places on the rope itself are far enough apart along it to touch. */
   const isSeparate = (strand: Strand, i: number, k: number) =>
-    !strand.own || (travelled[i] as number) - (travelled[k + 1] as number) > stretch;
+    !strand.own || (travelled[i] as number) - (travelled[k + 1] as number) > smallest;
+  /** Length of the smallest loop. A little less when the rope has a smaller one already. */
+  let smallest = stretch;
 
   /**
    * Finds where the rope crosses strands, looking down on the surface.
@@ -660,15 +664,16 @@ export function createTightener(input: TightenInput): Tightener {
 
   /**
    * Ropes lying almost along each other can cross back and forth where they cross once. Such new
-   * pairs of crossings right beside a known one mean nothing.
+   * pairs of crossings right beside a known one mean nothing, and are not followed. Both get the
+   * order of the known one, for whoever looks them up later.
    */
   const findGrazing = (
     found: readonly Omit<Meet, 'under'>[],
     known: ReadonlyMap<Omit<Meet, 'under'>, boolean>,
   ) => {
-    const grazing = new Set<Omit<Meet, 'under'>>();
-    const isBeside = (now: Omit<Meet, 'under'>) =>
-      [...known.keys()].some((other) => shiftBetween(now, other) < SAME);
+    const grazing = new Map<Omit<Meet, 'under'>, boolean>();
+    const beside = (now: Omit<Meet, 'under'>) =>
+      [...known].find(([other]) => shiftBetween(now, other) < SAME)?.[1];
     for (const now of found) {
       if (known.has(now) || grazing.has(now)) continue;
       const partner = found.find(
@@ -679,25 +684,29 @@ export function createTightener(input: TightenInput): Tightener {
           other.side !== now.side &&
           shiftBetween(now, other) < SAME,
       );
-      if (partner && (isBeside(now) || isBeside(partner))) grazing.add(now).add(partner);
+      const under = partner && (beside(now) ?? beside(partner));
+      if (partner && under !== undefined) grazing.set(now, under).set(partner, under);
     }
     return grazing;
   };
 
-  /** Follows each crossing into the next round. Returns those that vanished but may not. */
-  const followMeets = (old: readonly Meet[], locked: ReadonlySet<Meet>) => {
+  /**
+   * Follows each crossing into the next round. Returns those that vanished or changed places with
+   * another, but may not.
+   */
+  const followMeets = (old: readonly Meet[], { locked, triangles }: Held) => {
     const found = findMeets();
     const pairs = found
       .flatMap((now) => old.map((was) => ({ now, was, away: shiftBetween(now, was) })))
       .filter(({ now, was, away }) => away < SHIFT && now.side === was.side)
       .sort((a, b) => a.away - b.away);
     const chosen = new Map<Omit<Meet, 'under'>, boolean>();
-    const kept = new Set<Meet>();
+    const kept = new Map<Meet, Omit<Meet, 'under'>>();
     const stillThreaded = new Set<Omit<Meet, 'under'>>();
     for (const { now, was } of pairs) {
       if (chosen.has(now) || kept.has(was)) continue;
       chosen.set(now, was.under);
-      kept.add(was);
+      kept.set(was, now);
       if (threaded.has(was)) stillThreaded.add(now);
     }
     // New crossings come in pairs, and both lie the same way as the rope around them.
@@ -727,22 +736,27 @@ export function createTightener(input: TightenInput): Tightener {
     );
 
     const lost: Meet[] = [];
+    const turns = findTurns(old);
+    const isTurn = (a: Meet, b: Meet) =>
+      turns.some((t) => (t.first === a && t.second === b) || (t.first === b && t.second === a));
     const gone = old.filter((was) => !kept.has(was));
-    const paired = new Set<Meet>();
+    const paired = new Map<Meet, Meet>();
     for (const was of gone) {
       if (paired.has(was)) continue;
+      // Two crossings only cancel out side by side, where the rope slips off sideways. Those of
+      // two different loops can vanish in the same round too, but each of them held something.
       const partner = gone.find(
         (other) =>
           other !== was &&
           !paired.has(other) &&
           !threaded.has(was) &&
           !threaded.has(other) &&
-          other.strand === was.strand &&
+          (shiftBetween(was, other) < SHIFT || isTurn(was, other)) &&
           other.side !== was.side &&
           other.under === was.under,
       );
       if (partner) {
-        paired.add(was).add(partner);
+        paired.set(was, partner).set(partner, was);
         continue;
       }
       // A loop with nothing in it just disappears.
@@ -755,8 +769,27 @@ export function createTightener(input: TightenInput): Tightener {
       if (loop * spacing < 1.5 * stretch && !holds && !locked.has(was)) continue;
       lost.push(was);
     }
+    // One rope cannot get past the crossing of the other two in a locked triangle. That changes the
+    // order of crossings on all three. On one alone, it only got past another crossing close by.
+    for (const triangle of triangles) {
+      const passed = sidesOf(triangle).filter(([a, b]) => {
+        const order = placeOf(a) - placeOf(b);
+        const [nowA, nowB] = [kept.get(a.meet), kept.get(b.meet)];
+        if (nowA && nowB) {
+          return order * (placeOf({ ...a, meet: nowA }) - placeOf({ ...b, meet: nowB })) < 0;
+        }
+        // Two crossings that cancel out would have to pass whatever lies between them.
+        const [pairA, pairB] = [paired.get(a.meet), paired.get(b.meet)];
+        return (
+          (pairA && order * (placeOf({ ...a, meet: pairA }) - placeOf(b)) < 0) ||
+          (pairB && order * (placeOf(a) - placeOf({ ...b, meet: pairB })) < 0)
+        );
+      });
+      if (passed.length > 1) lost.push(...triangle);
+    }
     return {
       meets,
+      extra: [...grazing].map(([now, under]): Meet => ({ ...now, under, idle: true })),
       lost,
       threaded: new Set(meets.filter((_, i) => stillThreaded.has(known[i] as Meet))),
       fresh: meets.filter((_, i) => fresh.has(known[i] as Omit<Meet, 'under'>)),
@@ -765,19 +798,55 @@ export function createTightener(input: TightenInput): Tightener {
 
   let total = measure();
   const start = total;
+  /** The rope point, with fractions, at a place along the old path. */
+  const pointAt = (place: number) => {
+    const next = Math.max(
+      1,
+      along.findIndex((at) => at >= place),
+    );
+    const from = along[next - 1] as number;
+    return next - 1 + (place - from) / ((along[next] as number) - from);
+  };
+  // Each crossing keeps its order, also against a knot, where a rope is drawn over what it is under.
+  const stored = input.crossings;
+  for (const { rope, at, with: other } of stored) {
+    if (rope !== input.rope || other === undefined) continue;
+    // Rope pushed off the surface a little is longer, so a small loop measures less when laid again.
+    const [from, to] = [pointAt(other), pointAt(at)];
+    const loop =
+      (travelled[Math.floor(to)] as number) - (travelled[Math.floor(from) + 1] as number);
+    if (loop > stretch * 0.8) smallest = Math.min(smallest, loop - ROUNDING);
+  }
   findNear();
-  const stored = possibleCrossings(network, part, spec, input.crossings, (at) => {
-    const index = along.findIndex((place) => place >= at);
-    return read(points, index < 0 ? last : index);
-  });
   // Ropes that the end touches without crossing them. It can still come to cross them.
   const touching = stored.filter(
     (c) => c.with === undefined && c.at >= (along[last] as number) - 1e-6,
   );
-  let meets = findMeets().map((m): Meet => {
-    const own = m.strand.own ? mix(along, m.with) : undefined;
-    return { ...m, under: isUnder(stored, m.strand.rope, mix(along, m.at), own) };
-  });
+  /** The crossings at the start, apart from those that mean nothing. */
+  const findStart = () => {
+    const found = findMeets();
+    const known = new Map<Omit<Meet, 'under'>, boolean>();
+    for (const m of found) {
+      const at = mix(along, m.at);
+      const own = m.strand.own ? mix(along, m.with) : undefined;
+      const isStored = stored.some(
+        (c) =>
+          !c.idle &&
+          c.rope === m.strand.rope &&
+          Math.abs(c.at - at) + (own === undefined ? 0 : Math.abs((c.with ?? own) - own)) < 1,
+      );
+      if (isStored) known.set(m, isUnder(stored, m.strand.rope, at, own));
+    }
+    const grazing = findGrazing(found, known);
+    const meets = found
+      .filter((m) => !grazing.has(m))
+      .map((m): Meet => {
+        const own = m.strand.own ? mix(along, m.with) : undefined;
+        return { ...m, under: isUnder(stored, m.strand.rope, mix(along, m.at), own) };
+      });
+    return { meets, extra: [...grazing].map(([m, under]): Meet => ({ ...m, under, idle: true })) };
+  };
+  let { meets, extra } = findStart();
 
   /**
    * Crossings of a loop pulled through another one. Friction holds it there when tightening, but
@@ -818,7 +887,7 @@ export function createTightener(input: TightenInput): Tightener {
   };
   const snapshot = () => ({
     points: points.slice(),
-    meets,
+    meets: [...meets, ...extra],
     length: total,
     openings: giving.openings(lastHook),
     canGive: canGive(),
@@ -920,13 +989,13 @@ export function createTightener(input: TightenInput): Tightener {
   };
 
   /** Follows the crossings after a round. Returns false when they could not be kept. */
-  const keepCrossings = (locked: ReadonlySet<Meet>): boolean => {
+  const keepCrossings = (held: Held): boolean => {
     /**
      * A held rope crosses others only where it may. Tightening may push it across them, except in
      * a knot with a loop pulled through, which would get tangled.
      */
     const follow = () => {
-      const next = followMeets(meets, locked);
+      const next = followMeets(meets, held);
       return follows
         ? { ...next, ...passFresh(next) }
         : {
@@ -960,6 +1029,7 @@ export function createTightener(input: TightenInput): Tightener {
       return false;
     }
     meets = next.meets;
+    extra = next.extra;
     threaded = next.threaded;
     for (const m of 'passed' in next ? next.passed : []) m.crossed = true;
     return true;
@@ -1077,7 +1147,7 @@ export function createTightener(input: TightenInput): Tightener {
     for (const hook of hooks) keepApart(hook);
     for (const hook of hooks) keepHooked(hook);
     roundOff();
-    const kept = keepCrossings(locked);
+    const kept = keepCrossings({ locked, triangles });
     if (kept) refreshNear();
     for (const passage of touches.keys()) if (passage.crossed) touches.delete(passage);
     follows = undefined;
@@ -1108,7 +1178,7 @@ export function createTightener(input: TightenInput): Tightener {
     }
     roundOff();
 
-    if (!keepCrossings(locked)) {
+    if (!keepCrossings({ locked, triangles })) {
       // The other ropes may have moved on, but only the best result so far is shown.
       tight = true;
       return;
@@ -1129,11 +1199,13 @@ export function createTightener(input: TightenInput): Tightener {
     return {
       route: { start: input.route.start, path: [...places.slice(1, -1), end] },
       crossings: [
-        ...found.map(({ strand, at, with: other, under }) =>
-          strand.own
-            ? { rope: strand.rope, at, with: other, under }
-            : { rope: strand.rope, at, under },
-        ),
+        ...found.map(({ strand, at, with: other, under, idle }) => ({
+          rope: strand.rope,
+          at,
+          ...(strand.own ? { with: other } : {}),
+          under,
+          ...(idle ? { idle } : {}),
+        })),
         ...touching
           .filter((c) => !found.some((m) => m.strand.rope === c.rope && last - m.at < SHIFT))
           .map((c) => ({ ...c, at: last })),
@@ -1143,7 +1215,7 @@ export function createTightener(input: TightenInput): Tightener {
 
   return {
     drag,
-    current: () => asLoose(points, [...meets, ...touches.values()]),
+    current: () => asLoose(points, [...meets, ...extra, ...touches.values()]),
     isTouching: () =>
       findTurns(meets).some((turn) => {
         const { strand } = turn.first;
@@ -1232,61 +1304,49 @@ function placesAsPoints(
 }
 
 /**
- * Spreads points evenly along a route. Pinned places all become points themselves, so that pinned
- * rope stays exactly the same. `along` gives each point's place on the old path.
+ * Rope points for a route. Every place becomes one, and long pieces are divided. Places of a tight
+ * knot lie close together, and leaving any out would cut its loops short and lose crossings.
+ * Pinned rope is not divided, so that it stays exactly the same. `along` gives each point's place
+ * on the old path.
  */
-function resample(
+function dividePlaces(
   { start, path }: Route,
   part: ShapePart,
   lift: number,
   pins: readonly Pin[],
 ): { points: Float64Array; along: Float64Array; pins: readonly Pin[] } {
   const stops = [start, ...path];
-  const lengths = stops.slice(1).map((stop, i) => distanceBetween(part, stops[i] ?? start, stop));
   const points: number[] = [];
   const along: number[] = [];
-  const add = (stop: number, t: number) => {
-    const surface = part.toPoint(between(stops[stop] ?? start, stops[stop + 1] ?? start, t));
-    const normal = part.normal(surface);
-    points.push(
-      surface.x + normal.x * lift,
-      surface.y + normal.y * lift,
-      surface.z + normal.z * lift,
-    );
-    along.push(stop + t);
-  };
-  /** Adds points after the place `from`, up to and including `to`. */
-  const spread = (from: number, to: number) => {
-    const total = lengths.slice(from, to).reduce((sum, size) => sum + size, 0);
-    const pieces = Math.max(1, Math.round(total / SPACING));
-    let stop = from;
-    let passed = 0;
-    for (let i = 1; i <= pieces; i++) {
-      if (i === pieces && to < path.length) {
-        add(to, 0);
-        continue;
-      }
-      const at = (total * i) / pieces;
-      while (stop < to - 1 && passed + (lengths[stop] as number) < at) {
-        passed += lengths[stop++] as number;
-      }
-      const size = lengths[stop] as number;
-      add(stop, size > 0 ? Math.min((at - passed) / size, 1) : 0);
+  /** The point at each place. */
+  const numbers: number[] = [];
+  stops.forEach((stop, i) => {
+    const from = stops[i - 1] ?? stop;
+    const isPinned = pins.some((pin) => pin.from < i && pin.to >= i);
+    const pieces = isPinned
+      ? 1
+      : Math.max(1, Math.round(distanceBetween(part, from, stop) / SPACING));
+    for (let k = i === 0 ? pieces : 1; k <= pieces; k++) {
+      const isPlace = k === pieces;
+      const surface = part.toPoint(isPlace ? stop : between(from, stop, k / pieces));
+      const normal = part.normal(surface);
+      points.push(
+        surface.x + normal.x * lift,
+        surface.y + normal.y * lift,
+        surface.z + normal.z * lift,
+      );
+      along.push(isPlace ? i : i - 1 + k / pieces);
     }
+    numbers.push(along.length - 1);
+  });
+  return {
+    points: Float64Array.from(points),
+    along: Float64Array.from(along),
+    pins: pins.map(({ from, to }) => ({
+      from: numbers[from] as number,
+      to: numbers[to] as number,
+    })),
   };
-
-  add(0, 0);
-  let done = 0;
-  const pinned: Pin[] = [];
-  for (const { from, to } of pins) {
-    if (from > done) spread(done, from);
-    const first = along.length - 1;
-    for (let stop = from + 1; stop <= to; stop++) add(stop, 0);
-    pinned.push({ from: first, to: along.length - 1 });
-    done = to;
-  }
-  if (done < path.length) spread(done, path.length);
-  return { points: Float64Array.from(points), along: Float64Array.from(along), pins: pinned };
 }
 
 function shiftBetween(a: Omit<Meet, 'under'>, b: Omit<Meet, 'under'>): number {
@@ -1398,6 +1458,41 @@ function sideOf(line: Float64Array, piece: number, points: Float64Array, index: 
 }
 
 type Triangle = readonly [Meet, Meet, Meet];
+
+/** Crossings that a round may not undo. */
+interface Held {
+  readonly locked: ReadonlySet<Meet>;
+  readonly triangles: readonly Triangle[];
+}
+
+/** A crossing as seen along one of its two ropes. */
+interface Corner {
+  readonly meet: Meet;
+  readonly along: 'at' | 'with';
+}
+
+const placeOf = ({ meet, along }: Pick<Corner, 'along'> & { meet: Omit<Meet, 'under'> }) =>
+  meet[along];
+
+/** The two crossings on each rope of a triangle from `findTriangles`. */
+function sidesOf([self, early, late]: Triangle): (readonly [Corner, Corner])[] {
+  // With another rope, or with a third pass of the rope itself.
+  const isOwn = early.strand.own;
+  return [
+    [
+      { meet: self, along: 'with' },
+      { meet: early, along: isOwn ? 'with' : 'at' },
+    ],
+    [
+      { meet: self, along: 'at' },
+      { meet: late, along: isOwn ? 'with' : 'at' },
+    ],
+    [
+      { meet: early, along: isOwn ? 'at' : 'with' },
+      { meet: late, along: isOwn ? 'at' : 'with' },
+    ],
+  ];
+}
 
 /** Finds small triangles of three ropes that each lie on the next one, going around. */
 function findTriangles(meets: readonly Meet[], size: number): Triangle[] {

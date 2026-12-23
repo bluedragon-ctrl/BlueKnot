@@ -50,7 +50,7 @@ interface Result extends Case {
 
 function measure({ knot, strands, thickness }: Case): Result {
   const started = performance.now();
-  const { line, own } = CLASSICAL[knot] as (typeof CLASSICAL)[string];
+  const { line, own, fewest = own } = CLASSICAL[knot] as (typeof CLASSICAL)[string];
   const tying = createTying(cylinder, thickness, () => {}, [], STRAND_CHOICES[strands]);
   wrapAlong(tying, line);
   const tied = howTied(tying.scene, cylinder);
@@ -65,7 +65,7 @@ function measure({ knot, strands, thickness }: Case): Result {
       );
     const now = howTied(scene, cylinder);
     return {
-      tied: isStillTied(now, tied, own),
+      tied: isStillTied(now, tied, fewest),
       own: now.crossings,
       self: deepest(true),
       others: deepest(false),
