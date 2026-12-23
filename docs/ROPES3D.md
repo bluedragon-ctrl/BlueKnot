@@ -8,7 +8,7 @@ Knots hold and look right, without any rule about over and under. The work left 
 
 | Command | What it does |
 |---|---|
-| `npm run ropes3d` | Tightens all classical knots and compares them with the older way, about three minutes. `-- "cow hitch"` for one, `-- --pictures` renews `docs/ropes3d` |
+| `npm run ropes3d` | Tightens all classical knots and compares them with the older way, about a minute and a half. `-- "cow hitch"` for one, `-- --pictures` renews `docs/ropes3d` |
 | `npm run ropes3d:space` | Ropes in free space, around a round and a square post |
 | `npm run ropes3d:locked` | A slipped knot, with and without locking |
 
@@ -19,9 +19,9 @@ All 132 cases of `KNOTS.md`: eleven knots at 4, 10 and 16 mm, single and doubled
 | | The older way | In 3D |
 |---|---|---|
 | Still the same knot | 132 of 132 | 132 of 132 |
-| Deepest overlap of strands, typical case | 95% | 1.3% |
-| Deepest overlap, worst case | 100% | 14%, one case. All others are below 6% |
-| Sharpest bend, as a radius in rope thicknesses | 0.01 | 0.72 |
+| Deepest overlap of strands, typical case | 95% | 1.0% |
+| Deepest overlap, worst case | 100% | 5.6% |
+| Sharpest bend, as a radius in rope thicknesses | 0.01 | 0.74 |
 
 Pictures, always both ways side by side:
 
@@ -75,7 +75,7 @@ It follows the rules for solvers: no random numbers, clock or angle functions.
 
 ## What is not good yet
 
-- **Strands still cut into each other for a moment**, up to 22% in the worst case, looked at every 50 rounds. The typical case is 5%.
+- **Strands still cut into each other for a moment**, up to 17% in the worst case, looked at every 50 rounds. The typical case is 5%.
 - **One case had not finished after 5,000 rounds**, a munter hitch of doubled 16 mm rope around single blue ropes. The knot is right.
 - **Doubled strands do not always lie side by side.** They can twist around each other, as real rope does. They pull each other gently when they drift apart, which helps a little.
 - **Blue ropes ignore their own knots**, so a pushed strand can lie over the edge of its knot. Those knots are ready-made shapes. Real knots of blue rope would solve it.
