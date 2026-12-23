@@ -95,7 +95,7 @@ Objects do not move while tying. They may float or hang from fixed **hooks** in 
 
 The settled rope is a network, because one pull moves several connected sections.
 
-**Rope:** name, thickness, number of strands (1 or 2) and total length. A doubled rope is simulated as one band and drawn as two strands.
+**Rope:** name, thickness, number of strands (1 or 2) and total length. A doubled rope is simulated as one band and drawn as two strands. The room it needs beside others follows from its width, which is strands times thickness.
 
 **Node:** a point where something happens.
 
@@ -167,7 +167,7 @@ Current limits:
 - Nodes are fixed. Sliding knots, grip and tightness are not there yet.
 - When pulling by hand, only pulled sections move. A pulled rope stops at its neighbour instead of pushing it aside.
 - The held point stays at the same place along the rope, so rope does not slide through it.
-- Rope points of these sections are 1 cm apart, so with thin rope a bend is still a corner between two pieces.
+- Rope points of these sections are 1 cm apart, and a little closer for ropes narrower than 6 mm. With thin rope a bend is still a corner between two pieces.
 
 **Wrapping** is geometric, in `src/solver/route.ts` and `stackRopes.ts`. The last 6 cm or so of a dragged rope swing freely. Rope further back stays where it was laid, as if it had full grip. Dragging back picks it up again. A wrapped rope lies on top of everything laid before it, including its own earlier turns, except at crossings stored as `under`. Whichever rope is on top is raised to rest on what is underneath. Nothing passes under a knot: there the rope goes over, and the app says so. A wrapped rope does not hold or push other ropes until it is tightened.
 
@@ -180,7 +180,8 @@ Current limits:
 - Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
 - Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too.
 - If a crossing would still get lost, the rope there goes back and stays fixed for the rest of that press. This makes it less tight, but never unties it.
-- No rope bends more sharply than three quarters of its width (`src/solver/bend.ts`). Beyond that, the inner strand of a doubled rope would fold back on itself. Pushing crowds rope points together, so they are spread evenly again in every round.
+- No strand bends to a radius smaller than its thickness (`src/solver/bend.ts`). For the centre line of a doubled rope this is one and a half times the thickness. Beyond that, the inner strand would fold back on itself.
+- Loops of a rope narrower than 8 mm get no smaller than those of a rope of that width. Rope points are 0.75 cm apart, and crossings in smaller loops would get lost. Pushing crowds rope points together, so they are spread evenly again in every round.
 - Crossings are found on a flat map of the surface (`toMap` of a shape), where every piece is compared in the same way. Ropes running almost along each other are then never counted as crossing once too often or too little, which could untie a knot. Extra pairs of crossings right beside a known one are ignored.
 - A small loop may disappear only when no other rope runs through it.
 - Hand-tied knots stay about one and a half rope widths open, because ropes lie in layers and every crossing needs its own place.
@@ -208,7 +209,7 @@ Dragging the end of a rope that lies snugly in such a hook pulls the section too
 
 `src/solver/looseRopes.ts` runs these steps in order and returns the resulting route, so laying, stacking and dragging do not need to know about tightening.
 
-**Stacking** raises a rope gently where it passes over another, except where a third rope holds it down. In a tight knot, ropes can lie on each other in a circle. No height is right then, so each rope is limited to the height of everything directly below it. Ropes then cut into each other, in tight hand-tied knots so deeply that they almost coincide. See the backlog.
+**Stacking** raises a rope gently where it passes over another, except where a third rope holds it down. Where a rope crosses a strand between two of its points, both are raised in full, so the piece between them does not sink in. In a tight knot, ropes can lie on each other in a circle. No height is right then, so each rope is limited to the height of everything directly below it. Ropes then cut into each other, in tight hand-tied knots so deeply that they almost coincide. See the backlog.
 
 If settling reaches the step limit, the result says `settled: false` and the UI shows it.
 
@@ -309,6 +310,7 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
 | Hold the Tighten button | Take slack out of the loose rope. A click takes out about 2 cm |
 | Esc while holding a rope | Cancel |
+| "Single blue ropes", "Single red rope" switches | One strand instead of two, until reset. The tie is worked out again from its steps |
 | M | Mirror pulls on or off |
 | R, or the Report problem button | Mark and save a problem |
 
@@ -338,7 +340,7 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Level | Checks |
 |---|---|
 | Shapes | Distances, normals, converting surface positions both ways |
-| Knots | Every knot at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
+| Knots | Every knot around two to four strands, at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
 | Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
@@ -349,6 +351,8 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Release jump | Difference between the dragged and the settled result stays small |
 | Reports | A saved report replays to the same ropes, in Node as in the browser. Overlaps and wrong order are found |
 | Browser | App starts, the scene draws, one full drag works, with WebGPU and with WebGL 2 |
+
+Everything tied by hand is tested with doubled ropes, single ropes and both mixtures. Each of these is a separate part, and GitHub runs them side by side. `npm test -- --project single` runs one of them, and `core` is everything else.
 
 Whether it *feels* good cannot be tested automatically. That is judged by trying it.
 

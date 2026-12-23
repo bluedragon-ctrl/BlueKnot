@@ -5,10 +5,8 @@ import type { ShapePart } from '../shapes/shape.ts';
 import { length, subtract } from '../shapes/vector.ts';
 import { createPassages, type Meeting } from './passing.ts';
 import { between, distanceBetween, type Route, routeLength } from './route.ts';
-import { createTightener, type TightenInput } from './tighten.ts';
+import { createTightener, NARROWEST, SPACING, type TightenInput } from './tighten.ts';
 
-/** Distance between rope points while moving, in centimetres. */
-const SPACING = 0.75;
 /** Rope beside the held place follows up to this far along it, plus some widths of the rope. */
 const REACH = 6;
 const REACH_WIDTHS = 2;
@@ -79,6 +77,8 @@ export function movePart(
   const spec = network.ropes.get(rope) as RopeSpec;
   const reach = REACH + REACH_WIDTHS * ropeWidth(spec);
   const lift = spec.thickness / 2;
+  // Narrow rope needs closer points here, or small loops of it get past the hand.
+  const spacing = SPACING * Math.min(1, ropeWidth(spec) / NARROWEST);
   const surface = part.toPoint(target);
   const out = part.normal(surface);
   const goal = {
@@ -88,7 +88,11 @@ export function movePart(
   };
 
   const { route, crossings } = input;
-  let laid: Laid = addPlaces(part, { route, crossings, openings: network.openings ?? [] }).laid;
+  let laid: Laid = addPlaces(
+    part,
+    { route, crossings, openings: network.openings ?? [] },
+    spacing,
+  ).laid;
   let place = placeAt(part, laid.route, at);
   const awayFrom = (route: Route, index: number) => {
     const point = part.toPoint(route.path[index - 1] ?? route.start);
@@ -116,7 +120,7 @@ export function movePart(
   const room = reach / 2;
   while (away > THERE) {
     let solver = solverFor(laid);
-    const shorter = pickUp(part, laid, place, { at, origin, oldLength, room });
+    const shorter = pickUp(part, laid, place, { at, origin, oldLength, room, spacing });
     if (shorter) {
       // Something can lie inside the fold. It would suddenly be crossed.
       const other = solverFor(shorter.laid);
@@ -135,7 +139,7 @@ export function movePart(
     if (now >= away) return result(false, true);
     const progress = away - now;
     away = now;
-    const spaced = addPlaces(part, next);
+    const spaced = addPlaces(part, next, spacing);
     laid = spaced.laid;
     place = spaced.renumber(place);
     if (away > THERE && (!kept || progress < PROGRESS)) return result(false, true);
@@ -151,9 +155,9 @@ function pickUp(
   part: ShapePart,
   { route, crossings, openings }: Laid,
   place: number,
-  taken: { at: number; origin: Vec3; oldLength: number; room: number },
+  taken: { at: number; origin: Vec3; oldLength: number; room: number; spacing: number },
 ): { laid: Laid; place: number } | undefined {
-  const { at, origin, oldLength, room } = taken;
+  const { at, origin, oldLength, room, spacing } = taken;
   const before = placesBefore(part, route, place, oldLength);
   const points = [route.start, ...route.path].map((p) => part.toPoint(p));
   const held = points[place] as Vec3;
@@ -196,7 +200,7 @@ function pickUp(
     })),
     openings: openings.map((o) => ({ ...o, until: renumber(o.until) })),
   };
-  const spaced = addPlaces(part, laid);
+  const spaced = addPlaces(part, laid, spacing);
   return { laid: spaced.laid, place: spaced.renumber(place - cutBefore) };
 }
 
@@ -233,7 +237,7 @@ function placeAt(part: ShapePart, { start, path }: Route, at: number): number {
 }
 
 /** Divides long pieces of a route, which does not change how it lies. */
-function addPlaces(part: ShapePart, { route, crossings, openings }: Laid) {
+function addPlaces(part: ShapePart, { route, crossings, openings }: Laid, spacing: number) {
   const stops = [route.start, ...route.path];
   const path: SurfacePosition[] = [];
   /** The new number of each old place. */
@@ -241,7 +245,7 @@ function addPlaces(part: ShapePart, { route, crossings, openings }: Laid) {
   for (let i = 1; i < stops.length; i++) {
     const from = stops[i - 1] as SurfacePosition;
     const to = stops[i] as SurfacePosition;
-    const pieces = Math.max(1, Math.round(distanceBetween(part, from, to) / SPACING));
+    const pieces = Math.max(1, Math.round(distanceBetween(part, from, to) / spacing));
     for (let k = 1; k < pieces; k++) path.push(between(from, to, k / pieces));
     path.push(to);
     numbers.push(path.length);

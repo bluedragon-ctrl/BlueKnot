@@ -109,11 +109,11 @@ function findCrossings(
   line: RopeLine,
   lines: readonly RopeLine[],
   part: ShapePart,
-  { thickness }: RopeSpec,
+  spec: RopeSpec,
   unchanged: number,
 ): Place[] {
   const along = line.along as Float64Array;
-  return crossingPieces(line, lines, part, thickness, unchanged).flatMap((hit) => {
+  return crossingPieces(line, lines, part, spec, unchanged).flatMap((hit) => {
     const at = mix(along, hit.index, hit.mine);
     if (at < unchanged) return [];
     const place = { rope: hit.other.rope, at };
@@ -137,12 +137,12 @@ export function crossingPieces(
   line: RopeLine,
   lines: readonly RopeLine[],
   part: ShapePart,
-  thickness: number,
+  spec: RopeSpec,
   after = 0,
 ): CrossingPieces[] {
   const along = line.along as Float64Array;
   const found: CrossingPieces[] = [];
-  const behind = lastEarlier(line, thickness);
+  const behind = lastEarlier(line, spec);
   for (let i = 0; i < along.length - 1; i++) {
     if ((along[i + 1] as number) <= after) continue;
     const from = read(line, i);
@@ -173,7 +173,7 @@ function findTouches(
   const last = along.length - 1;
   const spec = network.ropes.get(line.rope) as RopeSpec;
   const point = read(line, last);
-  const behind = lastEarlier(line, spec.thickness);
+  const behind = lastEarlier(line, spec);
   return others(line, lines).flatMap((other) => {
     const { strands, thickness } = network.ropes.get(other.rope) as RopeSpec;
     const count = other === line ? behind(last) + 1 : other.points.length / 3;
@@ -190,14 +190,14 @@ function findTouches(
 }
 
 /** For a point on a rope, how many pieces before it belong to earlier turns. */
-function lastEarlier(line: RopeLine, thickness: number): (index: number) => number {
+function lastEarlier(line: RopeLine, spec: RopeSpec): (index: number) => number {
   const travelled = [0];
   for (let i = 1; i < line.points.length / 3; i++) {
     travelled.push(
       (travelled[i - 1] as number) + length(subtract(read(line, i), read(line, i - 1))),
     );
   }
-  const stretch = sameStretch(thickness);
+  const stretch = sameStretch(spec);
   let earlier = 0;
   // Asked for in increasing order.
   return (index) => {

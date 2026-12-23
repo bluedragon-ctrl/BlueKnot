@@ -14,6 +14,8 @@ import {
   START,
   sectionPoints,
   spare,
+  strands,
+  TOUCHING,
   tighten,
   toPoints,
   tyingWith,
@@ -27,8 +29,8 @@ type Places = Parameters<typeof wrap>[1];
 const BETWEEN: Places = [
   START,
   [0.1, 0.7],
-  [-0.01, 0.7],
-  [-0.01, 0.53, true],
+  [-0.013, 0.7],
+  [-0.013, 0.53, true],
   [0.15, 0.53, true],
   [0.2, 0.5],
 ];
@@ -36,10 +38,15 @@ const BETWEEN: Places = [
 const LEFT_ONLY: Places = [
   ...HOOK.slice(0, 3),
   [-0.12, 0.57, true],
-  [0, 0.57, true],
+  [-0.0025, 0.57, true],
   [0.15, 0.57],
   [0.2, 0.5],
 ];
+
+const middleOf = (tying: Tying, rope: string) => {
+  const points = sectionPoints(tying, rope);
+  return points[Math.round((points.length - 1) / 2)] as Vec3;
+};
 
 describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickness) => {
   const make = (places: Places) => tyingWith(thickness, places);
@@ -72,7 +79,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const tying = make(HOOK);
     tighten(tying);
     const [left, right] = ['L', 'R'].map((rope) => sectionPoints(tying, rope)) as [Vec3[], Vec3[]];
-    expect(closest(left, right)).toBeGreaterThan(2 * thickness * 0.94);
+    expect(closest(left, right)).toBeGreaterThan(strands.fixed * thickness * 0.94);
     for (const rope of ['L', 'R']) {
       const { first, last } = upper(flat(tying, rope));
       const [was, now] = [flat(start, rope).points, flat(tying, rope).points];
@@ -105,7 +112,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     expect(flat(tying, 'L').points.length).toBe(left.length);
     // Room for the red rope between the two, where it turns back.
     const middle = (rope: string) => reach(tying, rope);
-    expect(middle('R') - middle('L')).toBeGreaterThan(4 * thickness);
+    expect(middle('R') - middle('L')).toBeGreaterThan(2 * TOUCHING * thickness);
   });
 
   it('pulls only what it is hooked on, which pushes the other rope', () => {
@@ -116,7 +123,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     expect(crossings(tying).filter((c) => c.startsWith('L'))).toEqual(['L over', 'L under']);
     expect(reach(tying, 'L')).toBeGreaterThan(1);
     const [left, right] = ['L', 'R'].map((rope) => sectionPoints(tying, rope)) as [Vec3[], Vec3[]];
-    expect(closest(left, right)).toBeGreaterThan(2 * thickness * 0.94);
+    expect(closest(left, right)).toBeGreaterThan(strands.fixed * thickness * 0.94);
   });
 
   it('does not jump on release, and replay gives the same', () => {
@@ -136,9 +143,9 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const drag = tying.startDrag({ kind: 'section', rope: 'R', between: ['k1', 'k2'] }, 0.5, false);
     drag.moveTo(at(0.04, 0.625));
     drag.finish();
-    const held = sectionPoints(tying, 'R')[10] as Vec3;
+    const held = middleOf(tying, 'R');
     tighten(tying);
-    expect(sectionPoints(tying, 'R')[10]).toEqual(held);
+    expect(middleOf(tying, 'R')).toEqual(held);
     const shown = copy(tying);
     replay(tying);
     expect(copy(tying)).toEqual(shown);
@@ -155,7 +162,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const shown = copy(tying);
     drag.finish();
     expect(copy(tying)).toEqual(shown);
-    expect((sectionPoints(tying, 'R')[10] as Vec3).x).toBeGreaterThan(4);
+    expect(reach(tying, 'R')).toBeGreaterThan(4.5);
     // The red rope and the other blue one stay.
     expect(loose(tying).route).toEqual(route);
     expect(flat(tying, 'L').points).toEqual(left);

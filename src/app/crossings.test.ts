@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
 import type { Crossing } from '../model/tie.ts';
 import { ROPE_THICKNESS } from '../model/tie.ts';
-import { createCylinder } from '../shapes/cylinder.ts';
 import type { RopeLine } from '../solver/layRopes.ts';
 import { distanceBetween } from '../solver/route.ts';
-import { createTying, type Grip, type Tying } from './tying.ts';
+import { cylinder, startTying, strands, TOUCHING } from './handTying.ts';
+import type { Grip, Tying } from './tying.ts';
 
-const cylinder = createCylinder(15, 80);
 const end: Grip = { kind: 'end', rope: 'P' };
 const at = (u: number, v: number): SurfacePosition => ({ part: 'body', u: u - Math.floor(u), v });
 
@@ -69,7 +68,7 @@ const start: [number, number][] = [
 const across: [number, number][] = [...start, [-0.15, FREE_HEIGHT]];
 
 describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickness) => {
-  const make = () => createTying(cylinder, thickness, () => {});
+  const make = () => startTying(thickness);
 
   it('passes over both ropes without Shift', () => {
     const tying = make();
@@ -168,23 +167,25 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
 });
 
 it('forgets a crossing when the rope is dragged back', () => {
-  const tying = createTying(cylinder, 0.6, () => {});
+  const tying = startTying(0.6);
   drag(tying, [...across, [0.1, FREE_HEIGHT]], () => true);
   expect(crossings(tying)).toEqual([]);
   expect(tying.scene.lines[0]).toBe(tying.scene.flat[0]);
 });
 
 it('lets the choice change until the rope is crossed', () => {
-  const tying = createTying(cylinder, 0.6, () => {});
-  const held = drag(tying, [...start, [0.02, FREE_HEIGHT]]).held;
-  held.moveTo(at(0.018, FREE_HEIGHT), false);
+  const tying = startTying(0.6);
+  // Where the red rope starts to touch the right blue one, whose centre is half its width away.
+  const edge = ((strands.fixed / 2 + TOUCHING) * 0.6) / (2 * Math.PI * 15);
+  const held = drag(tying, [...start, [edge * 1.05, FREE_HEIGHT]]).held;
+  held.moveTo(at(edge * 0.94, FREE_HEIGHT), false);
   expect(unders(tying)).toEqual(['R false']);
-  held.moveTo(at(0.018, FREE_HEIGHT), true);
+  held.moveTo(at(edge * 0.94, FREE_HEIGHT), true);
   expect(unders(tying)).toEqual(['R true']);
 });
 
 it('keeps over and under when the thickness changes', () => {
-  const tying = createTying(cylinder, ROPE_THICKNESS.min, () => {});
+  const tying = startTying(ROPE_THICKNESS.min);
   drag(tying, across, (u) => u > 0).held.finish();
   tying.setThickness(ROPE_THICKNESS.max);
   expect(heightAbove(tying, 'R')).toBeLessThan(-ROPE_THICKNESS.max * 0.9);

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Vec3 } from '../model/geometry.ts';
 import { buildNetwork } from '../model/network.ts';
-import { createStartingTie, startingTie } from '../model/startingTie.ts';
+import { createStartingTie, STRAND_CHOICES, startingTie } from '../model/startingTie.ts';
 import { ROPE_THICKNESS } from '../model/tie.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { layRopes } from './layRopes.ts';
@@ -55,28 +55,32 @@ it('gives identical numbers every time', () => {
   expect(lay()).toEqual(lay());
 });
 
-it.each(Object.entries(ROPE_THICKNESS))(
-  'fits ropes of %s thickness on the surface',
-  (_, thickness) => {
-    const [l, r] = lay(createStartingTie(thickness)).map((line) => toPoints(line.points)) as [
-      Vec3[],
-      Vec3[],
-    ];
+const thicknesses = Object.entries(ROPE_THICKNESS);
+const cases = Object.entries(STRAND_CHOICES).flatMap(([name, strands]) =>
+  thicknesses.map(([size, thickness]) => ({ name, size, strands, thickness })),
+);
+
+it.each(cases)(
+  'fits $name ropes of $size thickness on the surface, touching',
+  ({ strands, thickness }) => {
+    const [l, r] = lay(createStartingTie(thickness, strands)).map((line) =>
+      toPoints(line.points),
+    ) as [Vec3[], Vec3[]];
     for (const point of [...l, ...r]) {
       expect(cylinder.distance(point)).toBeCloseTo(thickness / 2, 10);
     }
     l.forEach((point, i) => {
       const gap = (r[i] as Vec3).x - point.x;
-      expect(gap).toBeGreaterThan(2 * thickness * 0.99);
-      expect(gap).toBeLessThan(2 * thickness * 1.1);
+      expect(gap).toBeGreaterThan(strands.fixed * thickness * 0.99);
+      expect(gap).toBeLessThan(strands.fixed * thickness * 1.1);
     });
   },
 );
 
-it.each(Object.entries(ROPE_THICKNESS))(
-  'passes through each knot at the same height on both ropes, at %s thickness',
-  (_, thickness) => {
-    for (const line of lay(createStartingTie(thickness)).slice(0, 2)) {
+it.each(cases)(
+  'passes through each knot at the same height on both $name ropes, at $size thickness',
+  ({ strands, thickness }) => {
+    for (const line of lay(createStartingTie(thickness, strands)).slice(0, 2)) {
       const heights = line.sections.slice(1).map((s) => line.points[s.first * 3 + 1]);
       expect(heights).toEqual([20, 0, -20].map((y) => expect.closeTo(y, 9)));
     }

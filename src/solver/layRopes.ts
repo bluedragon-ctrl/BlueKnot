@@ -28,6 +28,13 @@ export interface SectionLine {
 
 /** Distance between neighbouring rope points, in centimetres. */
 const SPACING = 1;
+/** Ropes narrower than this, in centimetres, get closer points, to lie neatly side by side. */
+const NARROW = 0.6;
+
+/** How much closer the points of a narrow rope between knots are than those of a wider one. */
+export function pointScale(rope: RopeSpec): number {
+  return Math.min(1, ropeWidth(rope) / NARROW);
+}
 
 /**
  * Lays every rope straight between its nodes, resting on the surface.
@@ -87,7 +94,7 @@ function addSection(
   const end = besideNode(to, directions.get(to.id) as Vec3, network, rope, part);
 
   // Wrapped rope has to bend over other ropes, so thin rope needs closer points.
-  const spacing = section.route ? Math.min(SPACING, rope.thickness) : SPACING;
+  const spacing = section.route ? Math.min(SPACING, rope.thickness) : SPACING * pointScale(rope);
   const stops = [start, ...(section.route ?? []), end];
   stops.slice(1).forEach((stop, i) => {
     addStraight(points, stops[i] as SurfacePosition, stop, spacing, rope, part);

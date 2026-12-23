@@ -9,6 +9,7 @@ import {
   line,
   OVERHAND,
   START,
+  strands,
   tighten,
   toPoints,
   tyingWith,
@@ -52,6 +53,6 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
         nearest = Math.min(nearest, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
       });
     });
-    expect(nearest).toBeGreaterThan(2 * thickness * 0.95);
+    expect(nearest).toBeGreaterThan(strands.loose * thickness * 0.95);
   });
 });

@@ -16,6 +16,8 @@ import {
   OVERHAND,
   ropeUsed,
   START,
+  strands,
+  TOUCHING,
   tighten,
   tyingWith,
   WRAP,
@@ -88,10 +90,11 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const tying = make(OVERHAND);
     const [used, old] = [ropeUsed(tying), loose(tying).route.path];
     const { moveBy, from } = take(tying, 0.6);
-    const state = moveBy(-0.12, 0.12);
+    // Not quite to its first part, where it would stop.
+    const state = moveBy(-0.11, 0.11);
     expect(state).toMatchObject({ taut: false, part: { stopped: false } });
     expect(
-      distanceBetween(cylinder, heldAt(tying, state), at(from.u - 0.12, from.v + 0.12)),
+      distanceBetween(cylinder, heldAt(tying, state), at(from.u - 0.11, from.v + 0.11)),
     ).toBeLessThan(0.1);
     expect(ropeUsed(tying)).toBeGreaterThan(used + 5);
     const now = loose(tying).route.path;
@@ -120,10 +123,10 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     expect(crossings(tying)).toEqual([]);
     // Side by side with the right blue rope, which stayed.
     const { u } = heldAt(tying, state);
-    const beside = thickness / (2 * Math.PI * 15);
+    const beside = (strands.fixed * thickness) / 2 / (2 * Math.PI * 15);
     const apart = (u - Math.round(u) - beside) * 2 * Math.PI * 15;
-    expect(apart).toBeGreaterThan(2 * thickness * 0.85);
-    expect(apart).toBeLessThan(2 * thickness * 1.3 + 0.3);
+    expect(apart).toBeGreaterThan(TOUCHING * thickness * 0.85);
+    expect(apart).toBeLessThan(TOUCHING * thickness * 1.3 + 0.3);
   });
 
   it('can move a loop that lies on top off the blue ropes', () => {

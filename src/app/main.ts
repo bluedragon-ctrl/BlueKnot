@@ -15,9 +15,22 @@ const versionLabel = document.querySelector<HTMLElement>('#version');
 const mirror = document.querySelector<HTMLInputElement>('#mirror');
 const under = document.querySelector<HTMLInputElement>('#under');
 const stop = document.querySelector<HTMLInputElement>('#stop');
+const singleBlue = document.querySelector<HTMLInputElement>('#single-blue');
+const singleRed = document.querySelector<HTMLInputElement>('#single-red');
 const tighten = document.querySelector<HTMLButtonElement>('#tighten');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
-if (!container || !status || !versionLabel || !mirror || !under || !stop || !tighten || !reset) {
+if (
+  !container ||
+  !status ||
+  !versionLabel ||
+  !mirror ||
+  !under ||
+  !stop ||
+  !singleBlue ||
+  !singleRed ||
+  !tighten ||
+  !reset
+) {
   throw new Error('index.html is missing one of its elements');
 }
 
@@ -117,7 +130,20 @@ try {
       mirror.checked = !mirror.checked;
     }
   });
-  reset.addEventListener('click', () => tying.reset());
+  const chooseStrands = () => {
+    tying.setStrands({ fixed: singleBlue.checked ? 1 : 2, loose: singleRed.checked ? 1 : 2 });
+  };
+  singleBlue.addEventListener('change', chooseStrands);
+  singleRed.addEventListener('change', chooseStrands);
+  // Browsers may restore an earlier choice after a reload.
+  if (singleBlue.checked || singleRed.checked) chooseStrands();
+  singleBlue.disabled = false;
+  singleRed.disabled = false;
+  reset.addEventListener('click', () => {
+    singleBlue.checked = false;
+    singleRed.checked = false;
+    tying.reset();
+  });
   reset.disabled = false;
   const range = { min: ROPE_THICKNESS.min * 10, max: ROPE_THICKNESS.max * 10 };
   connectSlider('#thickness', range, (millimetres) => {

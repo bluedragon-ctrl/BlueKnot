@@ -10,6 +10,7 @@ import {
   loose,
   ON_TOP,
   ropeUsed,
+  TOUCHING,
   tighten,
   toPoints,
   tyingWith,
@@ -40,15 +41,16 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     tighten(tying);
     expect(crossings(tying)).toEqual(before);
     expect(before).toEqual(['R over', 'L over', 'L under', 'R under']);
-    // How far it reaches past the left blue rope, which gives way. Touching is two strands.
+    // How far it reaches past the left blue rope, which gives way. Touching is 1.
     const blue = toPoints(flat(tying, 'L'));
     const past = toPoints(flat(tying, 'P')).flatMap((p) => {
       const away = blue.map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
       const nearest = blue[away.indexOf(Math.min(...away))] as Vec3;
       return p.x < nearest.x ? [Math.min(...away)] : [];
     });
-    expect(Math.max(...past)).toBeGreaterThan(1.3 * thickness);
-    expect(Math.max(...past)).toBeLessThan(2.6 * thickness);
+    expect(Math.max(...past)).toBeGreaterThan(0.65 * TOUCHING * thickness);
+    // Rope narrower than 8 mm does not bend more sharply than rope of that width.
+    expect(Math.max(...past)).toBeLessThan(Math.max(1.3 * TOUCHING * thickness, 0.65));
   });
 
   it('lets a loop that only lies on top slide away', () => {

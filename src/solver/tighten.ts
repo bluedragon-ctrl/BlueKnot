@@ -5,13 +5,18 @@ import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
 import { bendRadius, keepRound, spreadEvenly } from './bend.ts';
 import { createGivingWay } from './givingWay.ts';
-import { pathLength, type RopeLine } from './layRopes.ts';
+import { pathLength, pointScale, type RopeLine } from './layRopes.ts';
 import type { Passage, Passages } from './passing.ts';
 import { between, distanceBetween, type Route } from './route.ts';
 import { isUnder, knotSize, possibleCrossings, sameStretch, touchesKnot } from './stackRopes.ts';
 
 /** Distance between rope points before tightening, in centimetres. They move closer later. */
-const SPACING = 0.75;
+export const SPACING = 0.75;
+/**
+ * Loops of a narrower rope get no smaller than those of a rope this wide, in centimetres. With
+ * points this far apart, crossings in smaller loops would get lost.
+ */
+export const NARROWEST = 0.8;
 /** Furthest a point moves in one round to straighten the rope, in centimetres. */
 const MAX_MOVE = 0.15;
 /** Furthest ropes push each other in one round, so that overlapping ropes part gently. */
@@ -121,6 +126,8 @@ interface Strand {
   readonly points: Float64Array;
   readonly count: number;
   readonly own: boolean;
+  /** Points of a narrow rope are closer together. Multiplied by this, their numbers compare. */
+  readonly scale: number;
   /** Distance between the centre lines of the two ropes lying side by side. */
   readonly reach: number;
   /** Length of rope before each point. Only for other ropes. */
@@ -179,8 +186,10 @@ export function createTightener(input: TightenInput): Tightener {
   const last = count - 1;
   const lift = spec.thickness / 2;
   const width = ropeWidth(spec);
-  const radius = bendRadius(spec);
-  const stretch = sameStretch(spec.thickness);
+  /** Size of the rope where it forms loops. */
+  const loopWidth = Math.max(width, NARROWEST);
+  const radius = bendRadius(spec) * (loopWidth / width);
+  const stretch = sameStretch(spec);
 
   const others = input.others.map((line) => ({ ...line, points: line.points.slice() }));
   const giving = createGivingWay(network, part, others);
@@ -190,6 +199,7 @@ export function createTightener(input: TightenInput): Tightener {
       points: line.points,
       count: line.points.length / 3,
       own: false,
+      scale: pointScale(network.ropes.get(line.rope) as RopeSpec),
       reach: (width + ropeWidth(network.ropes.get(line.rope) as RopeSpec)) / 2,
       travelled: lengthsBefore(line.points),
       near: [],
@@ -199,6 +209,7 @@ export function createTightener(input: TightenInput): Tightener {
       points,
       count,
       own: true,
+      scale: 1,
       reach: width,
       travelled: new Float64Array(),
       near: [],
@@ -264,7 +275,7 @@ export function createTightener(input: TightenInput): Tightener {
   /** Loops held at their tip, with the passage that brought them across the other rope. */
   let heldLoops: readonly (Turn & { readonly passage: Passage | undefined })[] = [];
   const isAtTip = ({ first, second }: Turn, strand: Strand, at: number) =>
-    first.strand === strand && at > first.at + 1 && at < second.at - 1;
+    first.strand === strand && at > first.at && at < second.at;
   /** Whether a loop crosses the other rope around where this passage began. */
   const isNear = (passage: Passage, { first, second }: Turn) => {
     const { strand } = first;
@@ -473,7 +484,7 @@ export function createTightener(input: TightenInput): Tightener {
     const b = pointOn(points, second.at);
     const apart = subtract(b, a);
     const size = length(apart);
-    const room = strand.own ? KNOT_ROOM * width : width;
+    const room = strand.own ? KNOT_ROOM * loopWidth : width;
     if (size > 1e-9 && size < room) {
       const push = Math.min(room - size, MAX_PUSH) / 2 / size;
       shiftAt(first.at, apart, -push);
@@ -608,7 +619,7 @@ export function createTightener(input: TightenInput): Tightener {
       const size = length(inward);
       if (size < 1e-9) continue;
       const height = dot(subtract(at, from), inward) / size;
-      const missing = KNOT_ROOM * 0.85 * width - Math.abs(height);
+      const missing = KNOT_ROOM * 0.85 * loopWidth - Math.abs(height);
       if (missing <= 0) continue;
       const push = (Math.min(missing, MAX_PUSH) * (height < 0 ? -1 : 1)) / size / 2;
       for (const [corner, way] of [
@@ -797,10 +808,10 @@ export function createTightener(input: TightenInput): Tightener {
   let tight = count < 3;
   // A loop pulled through another one is held there by friction, and keeps its size.
   if (!input.keepPlaces) {
-    const loops = findThreaded(meets, (4 * width * last) / total);
+    const loops = findThreaded(meets, (4 * loopWidth * last) / total);
     threaded = new Set(loops.flatMap((loop) => loop.meets));
     for (const { from, to } of loops) {
-      const edge = Math.min((1.5 * width * last) / total, (to - from) / 2 - 0.5);
+      const edge = Math.min((1.5 * loopWidth * last) / total, (to - from) / 2 - 0.5);
       for (let i = Math.ceil(from + edge); i <= to - edge; i++) frozen[i] = 1;
     }
   }
@@ -812,7 +823,7 @@ export function createTightener(input: TightenInput): Tightener {
       ({ first, second }) => first.under === second.under && !threaded.has(first),
     );
     const hooks = turns.filter(isHook);
-    const triangles = findTriangles(meets, (4 * width * last) / total);
+    const triangles = findTriangles(meets, (4 * loopWidth * last) / total);
     const locked = new Set([
       ...hooks.flatMap((t) => [t.first, t.second]),
       ...triangles.flat(),
@@ -1136,8 +1147,9 @@ export function createTightener(input: TightenInput): Tightener {
     until?: Meet,
   ): Place | undefined {
     // The nearest place moves little from round to round, so only its surroundings matter.
-    const from = Math.min(piece, until ? Math.floor(until.with) : piece) - 4;
-    const to = Math.max(piece, until ? Math.floor(until.with) : piece) + 4;
+    const around = Math.ceil(4 / strand.scale);
+    const from = Math.min(piece, until ? Math.floor(until.with) : piece) - around;
+    const to = Math.max(piece, until ? Math.floor(until.with) : piece) + around;
     const end = strand.own ? i - 1 : strand.count - 1;
     let best: Place | undefined;
     for (let k = Math.max(from, 0); k <= to && k < end; k++) {
@@ -1216,7 +1228,7 @@ function resample({ start, path }: Route, part: ShapePart, lift: number) {
 
 function shiftBetween(a: Omit<Meet, 'under'>, b: Omit<Meet, 'under'>): number {
   if (a.strand !== b.strand) return Number.POSITIVE_INFINITY;
-  return Math.abs(a.at - b.at) + Math.abs(a.with - b.with);
+  return Math.abs(a.at - b.at) + Math.abs(a.with - b.with) * a.strand.scale;
 }
 
 function isInside({ first, second }: Turn, at: number, other: number): boolean {

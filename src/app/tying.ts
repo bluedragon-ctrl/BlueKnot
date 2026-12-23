@@ -1,6 +1,6 @@
 import type { SurfacePosition } from '../model/geometry.ts';
 import { buildNetwork, type Network } from '../model/network.ts';
-import { createStartingTie } from '../model/startingTie.ts';
+import { createStartingTie, DOUBLED, type StrandChoice } from '../model/startingTie.ts';
 import type { Crossing, Passing, Pull, Step, Tie, WrapStep } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { updateCrossings } from '../solver/crossings.ts';
@@ -121,6 +121,8 @@ export interface Tying {
   /** A rope is being dragged or tightened. */
   readonly busy: boolean;
   setThickness(thickness: number): void;
+  /** Makes ropes single or doubled, and works everything out again from the steps. */
+  setStrands(choice: Partial<StrandChoice>): void;
   reset(): void;
   /** `at` is the place along the section, from 0 to 1. */
   startDrag(grip: Grip, at: number, mirror: boolean): Drag;
@@ -154,8 +156,10 @@ export function createTying(
   startThickness: number,
   onChange: (scene: Scene) => void,
   startSteps: readonly Step[] = [],
+  startStrands = DOUBLED,
 ): Tying {
   let thickness = startThickness;
+  let strands = startStrands;
   let steps = startSteps;
   let nextId = steps.length + 1;
   let busy = false;
@@ -163,7 +167,7 @@ export function createTying(
   const cache: LooseCache = new Map();
 
   const tieWith = (extra: readonly Step[]): Tie => {
-    const tie = createStartingTie(thickness);
+    const tie = createStartingTie(thickness, strands);
     return { ...tie, steps: [...tie.steps, ...steps, ...extra] };
   };
   const solve = (extra: readonly Step[]) => solveTie(tieWith(extra), part, cache);
@@ -439,8 +443,14 @@ export function createTying(
       cache.clear();
       rebuild();
     },
+    setStrands(choice) {
+      strands = { ...strands, ...choice };
+      cache.clear();
+      rebuild();
+    },
     reset() {
       steps = [];
+      strands = startStrands;
       lastDrag = undefined;
       cache.clear();
       rebuild();

@@ -130,8 +130,8 @@ function highestLifts(contacts: readonly Contact[]): Map<Layer, Float64Array> {
 }
 
 /** Rope this close behind a point is the same stretch, not an earlier turn. In centimetres. */
-export function sameStretch(thickness: number): number {
-  return Math.max(4, 6 * thickness);
+export function sameStretch(rope: RopeSpec): number {
+  return Math.max(4, 3 * ropeWidth(rope));
 }
 
 /** Whether a wrapped rope at this point would touch a knot, and so has to go over it. */
@@ -266,17 +266,37 @@ function addContacts(
     }
   };
 
-  const stretch = sameStretch(rope.thickness);
+  const stretch = sameStretch(rope);
   let earlier = 0;
+  const lowers = [...below, own];
+  const offsetsTo = new Map(lowers.map((lower) => [lower, strandOffsets(own, lower)]));
+  /** What the point before met. */
+  const before = new Map<Layer, Meeting[]>();
   for (let i = 0; i < own.count; i++) {
     const at = own.travelled[i] as number;
     while (at - (own.travelled[earlier + 1] as number) > stretch) earlier++;
     const point = read(own.points, i);
     const normal = part.normal(point);
-    for (const lower of below) {
-      meet(point, normal, own, lower, lower.count, (meeting) => add(i, lower, meeting));
+    for (const lower of lowers) {
+      const touching = (own.thickness + lower.thickness) / 2;
+      const passes = before.get(lower) ?? [];
+      const offsets = offsetsTo.get(lower) as number[];
+      const now: Meeting[] = [];
+      meet(point, normal, own, lower, lower === own ? earlier + 1 : lower.count, (meeting) => {
+        add(i, lower, meeting);
+        now.push(meeting);
+        // A strand was crossed since the point before. Both points are beside it, where less height
+        // would do, but the rope between them has to clear the strand in full.
+        const isCrossed = passes.some(
+          (p) =>
+            Math.abs(p.piece - meeting.piece) <= 1 &&
+            offsets.some((by) => p.away + by >= 0 !== meeting.away + by >= 0),
+        );
+        if (!isCrossed) return;
+        for (const end of [i - 1, i]) add(end, lower, { ...meeting, clearance: touching });
+      });
+      before.set(lower, now);
     }
-    meet(point, normal, own, own, earlier + 1, (meeting) => add(i, own, meeting));
   }
 }
 
@@ -311,19 +331,32 @@ export interface Meeting {
   readonly t: number;
   /** Height between the two centres when one rope lies on the other. */
   readonly clearance: number;
+  /** Sideways distance between the centres, negative on the right of the other rope. */
+  readonly away: number;
 }
 
 type Band = Pick<Layer, 'points' | 'strands' | 'thickness'>;
+
+/** Sideways distances from each strand of one rope to each of another, with their centres in line. */
+function strandOffsets(a: Omit<Band, 'points'>, b: Omit<Band, 'points'>): number[] {
+  return Array.from({ length: a.strands * b.strands }, (_, i) => {
+    const mine = (i % a.strands) - (a.strands - 1) / 2;
+    const theirs = Math.floor(i / a.strands) - (b.strands - 1) / 2;
+    return mine * a.thickness - theirs * b.thickness;
+  });
+}
 
 /** Reports every piece of `other` that a rope at `point` touches, looking down on the surface. */
 export function meet(
   point: Vec3,
   normal: Vec3,
   rope: Pick<Band, 'strands' | 'thickness'>,
-  { points, strands, thickness }: Band,
+  other: Band,
   count: number,
   found: (meeting: Meeting) => void,
 ): void {
+  const { points, strands, thickness } = other;
+  let offsets: number[] | undefined;
   const touching = (rope.thickness + thickness) / 2;
   const reach = (rope.strands * rope.thickness + strands * thickness) / 2;
   // Points can be up to a few centimetres apart in every direction, so stay on the safe side.
@@ -354,17 +387,16 @@ export function meet(
 
     // The highest contact between any two strands decides.
     let clearance = -1;
-    for (let mine = 0; mine < rope.strands; mine++) {
-      for (let theirs = 0; theirs < strands; theirs++) {
-        const offset =
-          beside +
-          (mine - (rope.strands - 1) / 2) * rope.thickness -
-          (theirs - (strands - 1) / 2) * thickness;
-        const inside = touching * touching - offset * offset;
-        if (inside > 0) clearance = Math.max(clearance, Math.sqrt(inside));
-      }
+    offsets ??= strandOffsets(rope, other);
+    for (const by of offsets) {
+      const offset = beside + by;
+      const inside = touching * touching - offset * offset;
+      if (inside > 0) clearance = Math.max(clearance, Math.sqrt(inside));
     }
-    if (clearance >= 0) found({ piece: i, t, clearance });
+    if (clearance < 0) continue;
+    const side = cross(normal, along);
+    const isRight = a.x * side.x + a.y * side.y + a.z * side.z > 0;
+    found({ piece: i, t, clearance, away: isRight ? -beside : beside });
   }
 }
 

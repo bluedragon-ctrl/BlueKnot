@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../model/geometry.ts';
 import { buildNetwork } from '../model/network.ts';
 import { createStartingTie } from '../model/startingTie.ts';
-import { type Pull, ROPE_THICKNESS } from '../model/tie.ts';
+import { type Pull, ROPE_THICKNESS, type Strands } from '../model/tie.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { bendRadius } from './bend.ts';
 import { layRopes, pathLength, type RopeLine } from './layRopes.ts';
@@ -32,8 +32,8 @@ function points(line: RopeLine): Vec3[] {
   }));
 }
 
-function setup(thickness: number) {
-  const network = buildNetwork(createStartingTie(thickness));
+function setup(thickness: number, fixed: Strands = 2) {
+  const network = buildNetwork(createStartingTie(thickness, { fixed, loose: 2 }));
   const start = layRopes(network, cylinder);
   const run = (pulls: Pull[], from = start, maxRounds?: number) =>
     settle(network, cylinder, from, pulls, maxRounds === undefined ? {} : { maxRounds });
@@ -74,8 +74,12 @@ function opening(line: RopeLine, fromAxis: number): number {
 const maxDifference = (a: RopeLine, b: RopeLine) =>
   Math.max(...a.points.map((value, i) => Math.abs(value - (b.points[i] as number))));
 
-describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickness) => {
-  const { start, run } = setup(thickness);
+const cases = ([2, 1] as const).flatMap((strands) =>
+  Object.entries(ROPE_THICKNESS).map(([size, thickness]) => ({ strands, size, thickness })),
+);
+
+describe.each(cases)('with $strands strands at $size thickness', ({ strands, thickness }) => {
+  const { start, run } = setup(thickness, strands);
   const [startL, startR] = start as [RopeLine, RopeLine];
   const fromAxis = RADIUS + thickness / 2;
 
@@ -137,7 +141,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const { first, length } = section(left);
     const knot = points(startL)[first] as Vec3;
     const reach = Math.sqrt((length / 2) ** 2 - 10 ** 2);
-    const rope = { id: 'L', strands: 2, thickness, length } as const;
+    const rope = { id: 'L', strands, thickness, length };
     const expected = Math.atan2(knot.x, knot.z) * fromAxis - reach;
     // The bend is round, which takes a little more rope than the sharp corner in this triangle.
     expect(opening(left, fromAxis)).toBeGreaterThan(expected - 0.01);
@@ -172,7 +176,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const [left, right] = result.lines.map(points) as [Vec3[], Vec3[]];
     expect(result.settled).toBe(true);
     left.forEach((p, i) => {
-      expect((right[i] as Vec3).x - p.x).toBeGreaterThan(2 * thickness * 0.95);
+      expect((right[i] as Vec3).x - p.x).toBeGreaterThan(strands * thickness * 0.95);
     });
   });
 
@@ -191,8 +195,10 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
         expect(result.settled).toBe(true);
         checkRules(result.lines);
         const [left, right] = result.lines.slice(0, 2).map(sectionPoints) as [Vec3[], Vec3[]];
-        // Points are 1 cm apart, so thin rope cuts a corner around its neighbour a little.
-        expect(closest(left, right)).toBeGreaterThan(2 * thickness * 0.94);
+        // Points are up to 1 cm apart, so rope cuts a corner around its neighbour a little. How much
+        // depends on the points more than on the rope, so narrow rope may miss the same 0.48 mm.
+        const width = strands * thickness;
+        expect(closest(left, right)).toBeGreaterThan(Math.min(width * 0.94, width - 0.048));
       }
     },
   );
