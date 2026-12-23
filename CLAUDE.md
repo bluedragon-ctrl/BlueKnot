@@ -31,6 +31,7 @@ Needs Node 26. Run `npm install` once first.
 | `npm run check` | Type check, lint and format check |
 | `npm run format` | Fix formatting |
 | `npm run report` | Replay the newest problem report in Downloads, or `-- <file>` |
+| `npm run knots` | Tie, tighten and measure classical knots, about a minute. `-- --pictures` renews `docs/knots` |
 | `npm run build` | Production build |
 
 Before each commit, run `npm run check` and `npm test`.

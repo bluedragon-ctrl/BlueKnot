@@ -65,7 +65,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     { name: 'a hook', places: HOOK, from: 0.35, to: 0.6 },
     { name: 'a hitch', places: HITCH, from: 0.3, to: 0.5 },
     { name: 'an overhand knot', places: OVERHAND, from: 0.35, to: 0.6 },
-    { name: 'a knot around the blue ropes', places: AROUND_BLUE, from: 0.3, to: 0.5 },
+    { name: 'a loop around the blue ropes', places: AROUND_BLUE, from: 0.3, to: 0.5 },
   ])('keeps a pinned stretch of $name exactly, and its crossings', ({ places, from, to }) => {
     const tying = make(places);
     const rows = crossings(tying);

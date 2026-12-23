@@ -21,7 +21,7 @@ const summary = (list: string[]) => [...list].sort();
 describe.each(BEND_SIZES)('at %s cm rope thickness', (thickness) => {
   it.each([
     ['overhand knot', OVERHAND],
-    ['overhand knot around the blue ropes', AROUND_BLUE],
+    ['loop around the blue ropes', AROUND_BLUE],
   ])('never folds a strand back in a tight %s, and keeps it tied', (_name, places) => {
     // A little lower or higher changes how the ropes meet.
     for (const down of [0, 0.012]) {

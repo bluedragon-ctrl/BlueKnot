@@ -354,6 +354,7 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
 | Beside knots | A rope tightened under blue ropes against a knot lifts them by one strand only. Going over a knot is not reported as wrong |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
+| Classical knots | Eleven knots have the right crossings, stay tied when tightened, and replay gives the same. Known failures are marked, and the test says when one starts to work |
 | Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
 | Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |
 | Pinning | Pinned rope stays exactly, the rest gets tight, knots stay tied, moving it takes the pin along, an unpinned rope tightens again, replay gives the same |
@@ -365,6 +366,8 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Browser | App starts, the scene draws, one full drag works, with WebGPU and with WebGL 2 |
 
 Everything tied by hand is tested with doubled ropes, single ropes and both mixtures. Each of these is a separate part, and GitHub runs them side by side. `npm test -- --project single` runs one of them, and `core` is everything else.
+
+Whether a knot is still the same is worked out in `app/knotIdentity.ts` with a value from knot theory, which does not depend on how the ropes lie. `npm run knots` measures the classical knots more closely, also after a second press, and takes pictures. The results are in `KNOTS.md`.
 
 Whether it *feels* good cannot be tested automatically. That is judged by trying it.
 

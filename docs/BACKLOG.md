@@ -8,6 +8,11 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 Version 0.12.1. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** takes the slack out of it, except where it is pinned. A click on the red rope pins that place, and with "Pin rope" on, dragging along it pins a stretch. Hooked around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
 
+**Waiting for the user's review of the classical knots.** Eleven knots were tied and measured, which only added tests and a tool. Read `KNOTS.md`, look at its pictures, and judge:
+
+- Whether tight knots look as bad to the user as the measurements say.
+- Whether the order proposed there is right: first keep knots tied, then try a finishing step in 3D.
+
 **Report problem** (or R) saves what is on screen as a file, with everything done since the last reset. `npm run report` replays it and says where ropes cut into each other or lie in the wrong order. See `ARCHITECTURE.md`, section 9.
 
 **Waiting for the user's review of ropes beside knots (0.12.1).** To try:
@@ -55,6 +60,9 @@ Version 0.12.1. Two ropes with three knots lie on a cylinder. Sections between k
 
 Known weak points:
 
+- **Pressing Tighten again can untie a knot**, also with several short clicks. See "Next".
+- Turns narrower than about 6 cm cannot be drawn with the yellow end, as the rope follows behind it and cuts corners.
+- When a cow or munter hitch is tightened, the red rope can pass through a blue one. This happened in 3 of 24 cases, all with single red and doubled blue ropes, at 10 and 16 mm.
 - A blue section taken close to a knot can be pulled past that knot, and then goes right through the next section. Blue ropes only stop at neighbours between the same two knots.
 - With 4 mm rope, a red rope tightened under the blue ones against a knot still cuts about 1 mm into them there. It can also touch the corner of the knot.
 - Pushing red rope towards its nearby end curls it up, because the end does not move. Moving back along straight rope picks it up instead, but not where another rope crosses it.
@@ -81,18 +89,18 @@ Known weak points:
 
 Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
 
-## Next: classical knots as a test of the engine
+## Next: keep knots tied when Tighten is pressed again
 
-The user's proposal: tie well-known knots with the red rope and see how far the engine gets. The result decides between ready-made knot shapes and ropes simulated fully in 3D ("Judge hand-tied knots" below). A hook, a hitch, an overhand knot and a slipped overhand knot are tested already.
+Found with the classical knots: after a second press, or several short clicks, only 66 of 132 knots are still tied. To see it: tie a figure-eight with 4 mm rope, hold Tighten until nothing more comes out, let go, and hold it again. `KNOTS.md` has the numbers.
 
-- [ ] Tie these as test routes around the blue ropes, in `src/app/handTying.ts`: figure-eight, cow hitch, clove hitch, munter hitch. Around the object too, where that is the usual way.
-- [ ] Check each at all three thicknesses, doubled and single: the crossings stay when tightened, twice in a row as well, and replay gives the same.
-- [ ] Measure how each looks when tight with `inspectRopes`: overlaps, wrong order. Save a picture of each for the user to judge.
-- [ ] Write the results as a table: stays tied, looks right, what goes wrong.
-- [ ] Say which knots cannot be tied at all, and why. Expected: those needing two free ends, such as the reef knot, as only the red rope has a loose end.
-- [ ] Recommend a way forward. Do not fix single knots on the way.
+**Waiting for the user's decision on the order proposed in `KNOTS.md`**: this first, then the finishing step in 3D.
 
-This only adds tests and measurements, so it needs no new version unless something in the app changes. **Stop for review.**
+- [ ] First cause, in `resample` in `tighten.ts`: each press spreads the rope points anew, 0.75 cm apart. Tight knots have them closer together, so crossings get lost before anything moves. Keeping the points as they are (`keepPlaces`) raised the number still tied from 32 to 47 of 66. Rope laid by hand still has to be spread.
+- [ ] Compare the crossings found at the start with the stored ones. When they differ, the rope there stays as it is. A knot must never come undone without anyone noticing.
+- [ ] Second cause, not found yet: the reef knot and the cow hitch around the object also come undone when the points are kept. Their crossings are right at the start and get lost on the way. Look first at how `followMeets` pairs crossings that disappear together.
+- [ ] Cow and munter hitches where the red rope passes through a blue one on the first press, 3 cases with single red and doubled blue ropes. They are listed as `broken` in `classicalKnots.test.ts`.
+- [ ] Turn the tests marked `it.fails` in `knotIdentity.test.ts` and `classicalKnots.test.ts` into normal ones. Add a second press for every knot, and one with many short clicks.
+- [ ] Run `npm run knots` before and after, and update the table in `KNOTS.md`.
 
 ## Rope problems
 
@@ -100,11 +108,11 @@ Found in a review of the rope code. Not planned into a version yet.
 
 1. **Tight hand-tied knots sink into the ropes under them** (`stackRopes.ts`). To see it: tie an overhand knot around the blue ropes at 6 mm or thicker, and tighten. A hitch at 16 mm does it before tightening.
    - [ ] Fix the height limit in `highestLifts`. It uses the first contact with each rope, often a glancing one, instead of the strongest. A trial kept all tests passing but improved the knots only a little.
-   - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Decide this together with "Judge hand-tied knots". Proposed: swap in ready-made shapes for common knots.
+   - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Decide this together with "Make tight knots look right".
    - [ ] Measure between the drawn strands in the stacking tests, with `inspectRopes` in `solver/inspect.ts`, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
    - The user finds this the weakest part of the look. Options, in the order proposed: a finishing step that pushes the strands of a knot apart in 3D, as an experiment first, or ready-made shapes for common knots.
-   - Measured with `inspectRopes`: tight overhand knots cut 84 to 100% of a strand into themselves at 4, 10 and 16 mm. In the one around the blue ropes, one crossing is even drawn in the wrong order.
-   - With single ropes it is about the same: 66 to 97% in overhand knots. A hitch of a doubled red rope around single blue ropes also does it, at 10 and 16 mm.
+   - All eleven classical knots do it, with single and doubled ropes. In 77 of 132 cases, a crossing is even drawn in the wrong order. See `KNOTS.md`.
+   - A hitch of a doubled red rope around single blue ropes also does it, at 10 and 16 mm.
    - Asking for more room between crossings does not help. Tried with up to 2.5 times as much, before bends were limited.
 
 2. **Blue sections pass through each other around a knot** (`findNeighbours` in `sections.ts`). To see it: with 6 mm rope, take the left rope just above the middle knot and pull it down past the knot. Up to 99% of a strand overlapped in tests, at 4 to 10 mm.
@@ -124,7 +132,7 @@ Order may change after each review.
    - Decided: knots do not pass rope from one strand to the other. Each strand has its own extra length between the knots, so pulling one leaves the other alone. Proposed: the same limit as a section has now, so it still goes taut.
    - Decided: a "Single strand" switch next to "Mirror pulls", off at first, so both strands are pulled as now. Proposed: S as its shortcut, and mirroring pulls the matching strand on the other side.
    - Open: whether the loose red rope can be split. Proposed: not at first, as its strands have no second knot to meet at.
-2. **Judge hand-tied knots**, with the results of the classical knots. If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
+2. **Make tight knots look right.** Proposed after the classical knots: a finishing step in 3D that pushes the strands of a tight knot apart. Try it with an overhand knot, a figure-eight and a clove hitch, and stop for review. If it does not work well, swap in ready-made shapes for common knots. The user may want this before splitting a doubled rope.
 3. **Tune the feel.**
    - Let rope slide through the held point. Now it stays at the same place along the rope, so pulling up or down goes taut early.
    - Make the corner at the held point rounder than the rope needs, if it still looks too pointed.
@@ -173,6 +181,7 @@ Order may change after each review.
 
 ## Done
 
+- No new version: eleven classical knots tied, tightened and measured, with `npm run knots`. Results in `KNOTS.md`
 - 0.12.1: a red rope tightened under the blue ropes against a knot no longer makes them shoot up beside it. Problem reports no longer call it wrong when a rope goes over a knot because nothing fits underneath
 - 0.12.0: places and stretches of the red rope can be pinned, so that Tighten leaves them alone
 - 0.11.0: the blue ropes and the red one can be single or doubled. A loop pulled back from under a rope no longer stays hooked. Ropes no longer sink a little into those they cross
