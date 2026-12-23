@@ -39,6 +39,8 @@ export default defineConfig({
     },
     {
       name: 'webgl',
+      // The ropes are worked out the same for both, so WebGL 2 only runs the tests of what is drawn.
+      testIgnore: 'drag.spec.ts',
       metadata: { query: '?renderer=webgl', backend: 'WebGL 2' },
     },
   ],
