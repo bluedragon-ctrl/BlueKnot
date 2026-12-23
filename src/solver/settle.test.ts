@@ -17,6 +17,12 @@ function pull(rope: string, sideways: number, between: [string, string] = ['k1',
   return { rope, between, at: 0.5, to: { part: 'body', u: u < 0 ? u + 1 : u, v } };
 }
 
+/** Pulls sideways from where the section is held, so without going up or down. */
+function pullAt(at: number, rope: string, sideways: number): Pull {
+  const { to, ...rest } = pull(rope, sideways);
+  return { ...rest, at, to: { ...to, v: 0.75 - 0.25 * at } };
+}
+
 function points(line: RopeLine): Vec3[] {
   return Array.from({ length: line.points.length / 3 }, (_, i) => ({
     x: line.points[i * 3] as number,
@@ -38,6 +44,24 @@ const section = (line: RopeLine) => {
   if (!found) throw new Error('Section is missing');
   return found;
 };
+
+/** The upper section, with extra points in between to measure from. */
+function sectionPoints(line: RopeLine): Vec3[] {
+  const { first, last } = section(line);
+  const own = points(line).slice(first, last + 1);
+  return own.flatMap((p, i) => {
+    const q = own[i + 1];
+    if (!q) return [p];
+    return [0, 0.25, 0.5, 0.75].map((t) => ({
+      x: p.x + (q.x - p.x) * t,
+      y: p.y + (q.y - p.y) * t,
+      z: p.z + (q.z - p.z) * t,
+    }));
+  });
+}
+
+const closest = (a: Vec3[], b: Vec3[]) =>
+  Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z))));
 
 /** Sideways distance of the middle of a section from the centre line, along the surface. */
 function opening(line: RopeLine, fromAxis: number): number {
@@ -147,6 +171,27 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
       expect((right[i] as Vec3).x - p.x).toBeGreaterThan(2 * thickness * 0.95);
     });
   });
+
+  it.each([0.2, 0.35, 0.5, 0.8])(
+    'keeps ropes pulled the same way side by side, held at %s',
+    (at) => {
+      // Steep ropes used to overlap, although they were far enough apart sideways.
+      for (const [l, r] of [
+        [-7, -5],
+        [-5, -7],
+        [5, 7],
+        [7, 5],
+        [-3, -7],
+      ] as const) {
+        const result = run([pullAt(at, 'L', l), pullAt(at, 'R', r)]);
+        expect(result.settled).toBe(true);
+        checkRules(result.lines);
+        const [left, right] = result.lines.slice(0, 2).map(sectionPoints) as [Vec3[], Vec3[]];
+        // Points are 1 cm apart, so thin rope cuts a corner around its neighbour a little.
+        expect(closest(left, right)).toBeGreaterThan(2 * thickness * 0.94);
+      }
+    },
+  );
 
   it('gives identical numbers every time', () => {
     const pulls = [pull('L', -12), pull('R', 3, ['k2', 'k3'])];

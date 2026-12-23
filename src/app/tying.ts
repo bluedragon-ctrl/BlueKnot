@@ -102,17 +102,16 @@ export function createTying(
     const tie = createStartingTie(thickness);
     return { ...tie, steps: [...tie.steps, ...steps, ...extra] };
   };
-  /** `from` only makes settling faster. Finished steps always start from the laid ropes. */
-  const solve = (extra: readonly Step[], from?: readonly RopeLine[]) => {
+  /**
+   * Always starts from the laid ropes, also during a drag. Starting from the last picture would be
+   * faster, but ropes pushing each other could then rest elsewhere and jump on release.
+   */
+  const solve = (extra: readonly Step[]) => {
     const built = buildNetwork(tieWith(extra));
     const settled = (pulls: readonly Pull[]) =>
       settle(built, part, layRopes(built, part), pulls).lines;
     const network = resolveLooseRopes(built, part, settled, cache);
-    const laid = layRopes(network, part);
-    const start = from
-      ? laid.map((line) => (isLoose(network, line.rope) ? line : find(from, line.rope)))
-      : laid;
-    const result = settle(network, part, start, network.pulls);
+    const result = settle(network, part, layRopes(network, part), network.pulls);
     const flat = result.lines;
     return { ...result, network, flat, lines: stackRopes(network, part, flat) };
   };
@@ -142,7 +141,7 @@ export function createTying(
       grip,
       moveTo(to) {
         step = { id: `u${nextId}`, do: 'pull', rope, between, at: place, to, mirror };
-        const next = solve([step], scene.flat);
+        const next = solve([step]);
         show(next);
         const own = next.network.pulls.findIndex(isSame);
         return { taut: next.taut.includes(own), settled: next.settled };

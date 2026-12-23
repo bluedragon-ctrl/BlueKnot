@@ -6,11 +6,11 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.6.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Holding **Tighten** takes the slack out of it. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.6.1. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Holding **Tighten** takes the slack out of it. The controls are described in `ARCHITECTURE.md`, section 8.
 
 **Waiting for the user's review of tightening (0.6.0).** To try: a wrap, a hook around the blue ropes, and a hand-tied knot. Known weak points:
 
-- Hand-tied knots stay visibly open, and look bumpy with thick rope.
+- Hand-tied knots stay visibly open, and look like broken beads from about 6 mm. The two reasons are under "Rope problems" below.
 - Where a hook is close to a blue knot, the knot stops it, so the rope keeps a corner there.
 - A hook around only one of two blue ropes that touch has no room between them, so it probably overlaps the other one. Not tested yet.
 - Each press starts from the rope as it lies, so several presses can get a little further than one.
@@ -30,6 +30,18 @@ Start after the review. Tightening or dragging a hooked red rope pulls the blue 
 To solve on the way: `tighten.ts` treats blue ropes as fixed lines, and `settle.ts` moves blue sections without knowing the red one. They have to run together, or take turns until both rest. Decide what happens to a tightened red rope when a blue section is pulled later. Now it stays, and only its height adapts.
 
 Rope off the surface, with gravity, only if still needed. Add a depth key only if turning the view is not enough. **Stop for review.**
+
+## Rope problems
+
+Found in a review of the rope code. Not planned into a version yet.
+
+1. **Tight hand-tied knots sink into the ropes under them** (`stackRopes.ts`). To see it: tie an overhand knot around the blue ropes at 6 mm or thicker, and tighten. A hitch at 16 mm does it before tightening.
+   - [ ] Fix the height limit in `highestLifts`. It uses the first contact with each rope, often a glancing one, instead of the strongest. A trial kept all tests passing but improved the knots only a little.
+   - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Decide this together with "Judge hand-tied knots". Proposed: swap in ready-made shapes for common knots.
+   - [ ] Measure between the drawn strands in the stacking tests, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
+2. **Doubled rope looks lumpy in tight bends** (`strandPoints` in `render/rope.ts`). Each strand is the centre line moved sideways. Where the bend is tighter than that, the inner strand folds back on itself, in up to 15 pieces in one tight knot.
+   - [ ] Give ropes a smallest bend radius in the solver. This also rounds the sharp corner at a held point.
+   - [ ] Test at all three thicknesses that no strand folds back.
 
 ## After that
 
@@ -72,6 +84,8 @@ Order may change after each review.
 
 ## Small things
 
+- Pulling two neighbouring blue ropes hard into each other is slow, up to about 0.3 seconds for each picture, and sometimes says that the ropes did not come to rest.
+- With thin rope, blue ropes pulled steeply the same way still overlap by up to about 5% at a corner, as rope points are 1 cm apart.
 - The rope thickness is not remembered after a reload.
 - The "graphics system stopped" message has never been triggered in a test.
 - Not tested yet: Firefox, Safari, touch, pen.
@@ -86,6 +100,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.6.1: blue ropes pulled the same way no longer overlap, and no longer jump on release
 - 0.6.0: tightening the loose rope. Ropes in tight hooks no longer lift off the surface
 - 0.5.0: passing under ropes with Shift
 - 0.4.0: pulling and wrapping with the mouse
