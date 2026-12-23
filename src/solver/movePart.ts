@@ -1,5 +1,5 @@
 import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
-import type { Opening } from '../model/network.ts';
+import type { Opening, Pin } from '../model/network.ts';
 import { type Crossing, type Passing, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { length, subtract } from '../shapes/vector.ts';
@@ -25,6 +25,8 @@ export interface Moved {
   readonly route: Route;
   readonly crossings: readonly Crossing[];
   readonly openings: readonly Opening[];
+  /** Pins move along with the rope they are on. */
+  readonly pins: readonly Pin[];
   /** The held place, counted along the path as in `Crossing`. */
   readonly place: number;
   /** No more rope to take from the end. */
@@ -43,6 +45,7 @@ interface Laid {
   readonly route: Route;
   readonly crossings: readonly Crossing[];
   readonly openings: readonly Opening[];
+  readonly pins: readonly Pin[];
 }
 
 /** Centimetres of a route before a place, counted as in `Crossing`. */
@@ -87,10 +90,10 @@ export function movePart(
     z: surface.z + out.z * lift,
   };
 
-  const { route, crossings } = input;
+  const { route, crossings, pins = [] } = input;
   let laid: Laid = addPlaces(
     part,
-    { route, crossings, openings: network.openings ?? [] },
+    { route, crossings, openings: network.openings ?? [], pins },
     spacing,
   ).laid;
   let place = placeAt(part, laid.route, at);
@@ -133,7 +136,7 @@ export function movePart(
     const hand = { index: place, target: goal, reach, passages, ownAt };
     let kept = true;
     for (let n = 0; n < ROUNDS && kept; n++) kept = solver.drag(hand);
-    const next = { ...solver.current(), openings: laid.openings };
+    const next = { ...solver.current(), openings: laid.openings, pins: laid.pins };
     if (routeLength(part, next.route) > spec.length) return result(true, false);
     const now = awayFrom(next.route, place);
     if (now >= away) return result(false, true);
@@ -153,7 +156,7 @@ export function movePart(
  */
 function pickUp(
   part: ShapePart,
-  { route, crossings, openings }: Laid,
+  { route, crossings, openings, pins }: Laid,
   place: number,
   taken: { at: number; origin: Vec3; oldLength: number; room: number; spacing: number },
 ): { laid: Laid; place: number } | undefined {
@@ -187,9 +190,15 @@ function pickUp(
     if (n >= to && cutAfter > 0) return n - cutBefore - cutAfter;
     return n >= place ? n - cutBefore : n;
   };
-  const path = route.path.filter((_, i) => {
-    const n = i + 1;
-    return !(cutBefore > 0 && n > from && n < place) && !(cutAfter > 0 && n > place && n < to);
+  const isLeft = (n: number) =>
+    !(cutBefore > 0 && n > from && n < place) && !(cutAfter > 0 && n > place && n < to);
+  const path = route.path.filter((_, i) => isLeft(i + 1));
+  // Only what is left of a pin holds, and a pin that was picked up is gone.
+  const pinsLeft = pins.flatMap((pin): Pin[] => {
+    let [first, end] = [pin.from, pin.to];
+    while (first <= end && !isLeft(first)) first++;
+    while (end >= first && !isLeft(end)) end--;
+    return first <= end ? [{ from: renumber(first), to: renumber(end) }] : [];
   });
   const laid: Laid = {
     route: { start: route.start, path },
@@ -199,6 +208,7 @@ function pickUp(
       ...(c.with === undefined ? {} : { with: renumber(c.with) }),
     })),
     openings: openings.map((o) => ({ ...o, until: renumber(o.until) })),
+    pins: pinsLeft,
   };
   const spaced = addPlaces(part, laid, spacing);
   return { laid: spaced.laid, place: spaced.renumber(place - cutBefore) };
@@ -223,7 +233,7 @@ function placesBefore(part: ShapePart, route: Route, held: number, oldLength: nu
 }
 
 /** Number of the place nearest to `at` centimetres. Both ends stay, so they are never held. */
-function placeAt(part: ShapePart, { start, path }: Route, at: number): number {
+export function placeAt(part: ShapePart, { start, path }: Route, at: number): number {
   let passed = 0;
   let best = 1;
   let nearest = Number.POSITIVE_INFINITY;
@@ -237,7 +247,11 @@ function placeAt(part: ShapePart, { start, path }: Route, at: number): number {
 }
 
 /** Divides long pieces of a route, which does not change how it lies. */
-function addPlaces(part: ShapePart, { route, crossings, openings }: Laid, spacing: number) {
+export function addPlaces(
+  part: ShapePart,
+  { route, crossings, openings, pins }: Laid,
+  spacing: number,
+) {
   const stops = [route.start, ...route.path];
   const path: SurfacePosition[] = [];
   /** The new number of each old place. */
@@ -263,6 +277,7 @@ function addPlaces(part: ShapePart, { route, crossings, openings }: Laid, spacin
       ...(c.with === undefined ? {} : { with: renumber(c.with) }),
     })),
     openings: openings.map((o) => ({ ...o, until: renumber(o.until) })),
+    pins: pins.map((p) => ({ from: renumber(p.from), to: renumber(p.to) })),
   };
   return { laid, renumber };
 }

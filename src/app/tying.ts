@@ -1,19 +1,30 @@
 import type { SurfacePosition } from '../model/geometry.ts';
 import { buildNetwork, type Network } from '../model/network.ts';
 import { createStartingTie, DOUBLED, type StrandChoice } from '../model/startingTie.ts';
-import type { Crossing, Passing, Pull, Step, Tie, WrapStep } from '../model/tie.ts';
+import {
+  type Crossing,
+  type Passing,
+  type Pull,
+  type RopeSpec,
+  ropeWidth,
+  type Step,
+  type Tie,
+  type WrapStep,
+} from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { updateCrossings } from '../solver/crossings.ts';
-import { layRopes, type RopeLine } from '../solver/layRopes.ts';
+import { layRopes, pathLength, type RopeLine } from '../solver/layRopes.ts';
 import {
   type LooseCache,
   type LooseRope,
   lengthOfPlaces,
   looseRope,
+  nearestPin,
   rememberLooseRope,
   renumber,
   resolveLooseRopes,
   stillHeld,
+  stillPinned,
   withLooseRope,
 } from '../solver/looseRopes.ts';
 import { lengthBefore, movePart } from '../solver/movePart.ts';
@@ -36,7 +47,9 @@ export type Grip =
   | { readonly kind: 'section'; readonly rope: string; readonly between: readonly [string, string] }
   | { readonly kind: 'end'; readonly rope: string }
   /** Any other place of a loose rope, counted along its path as in `Crossing`. */
-  | { readonly kind: 'part'; readonly rope: string; readonly place: number };
+  | { readonly kind: 'part'; readonly rope: string; readonly place: number }
+  /** The same place, for pinning the rope from there to where the mouse goes. */
+  | { readonly kind: 'pin'; readonly rope: string; readonly place: number };
 
 export interface DragState {
   readonly taut: boolean;
@@ -63,6 +76,15 @@ export interface DragState {
     readonly meeting: Meeting;
     /** The rope should go under, but a knot is in the way. */
     readonly blocked: boolean;
+  };
+  /** Only while pinning: the stretch, counted along the path. */
+  readonly pin?: {
+    /** Where the mouse is now. */
+    readonly place: number;
+    readonly from: number;
+    readonly to: number;
+    /** In centimetres. */
+    readonly length: number;
   };
 }
 
@@ -127,12 +149,20 @@ export interface Tying {
   /** `at` is the place along the section, from 0 to 1. */
   startDrag(grip: Grip, at: number, mirror: boolean): Drag;
   startTightening(rope: string): Tightening;
+  /**
+   * Pins a place of a loose rope, or removes the pin there. With `onlyRemove`, no pin is added.
+   */
+  togglePin(rope: string, place: number, onlyRemove?: boolean): void;
 }
 
 /** Taking a section this close to where it is already held keeps that place. */
 const SAME_PLACE = 0.15;
 /** Furthest a part of a rope is moved around the object in one drag, in turns. */
 const FURTHEST = 0.45;
+/** Rope this close to the mouse is looked at while pinning, in centimetres along it. */
+const PIN_STEP = 2;
+/** A pin can be removed by clicking this close to it, in centimetres along the rope. */
+const PIN_REACH = 1;
 /** Rounds of tightening in one go, which keeps the picture moving on slow computers. */
 const TIGHTEN_ROUNDS = 12;
 
@@ -217,11 +247,12 @@ export function createTying(
     let { route, crossings }: { route: Route; crossings: readonly Crossing[] } = old;
     const isTightened = steps.some((s) => s.do === 'tighten' && s.rope === rope);
     // Such places are not stored, so the new path only says what comes after them.
-    const isChanged = isTightened || steps.some((s) => s.do === 'move' && s.rope === rope);
+    const isChanged = steps.some((s) => s.do !== 'wrap' && 'rope' in s && s.rope === rope);
     const pulls =
       isTightened &&
       canPull({ network: base, part, rope, ...old, others: others.filter((l) => !l.along) });
     const oldLength = routeLength(part, old.route);
+    let pins = old.pins ?? [];
     let wasUnder: boolean | undefined;
     let step: WrapStep | undefined;
     let shownRope: LooseRope = old;
@@ -230,12 +261,14 @@ export function createTying(
       moveTo(target, under = false) {
         const before = route.path;
         // Up to its last crossing, a tightened rope may be tied to something.
-        const firm = isTightened ? Math.ceil(Math.max(0, ...crossings.map((c) => c.at))) : 0;
+        const tied = isTightened ? Math.ceil(Math.max(0, ...crossings.map((c) => c.at))) : 0;
+        const firm = Math.max(tied, pins.at(-1)?.to ?? 0);
         const dragged = dragEnd(part, route, target, total, firm);
         route = dragged.route;
         const { path } = route;
-        let unchanged = 0;
-        while (unchanged < path.length - 1 && path[unchanged] === before[unchanged]) unchanged++;
+        const unchanged = samePlaces(path, before);
+
+        pins = stillPinned(old.pins ?? [], samePlaces(path, old.route.path));
 
         // Picking up a hook lets go of the ropes it held open.
         const held = stillHeld(base.openings ?? [], unchanged);
@@ -263,13 +296,13 @@ export function createTying(
         step = isChanged
           ? continued(part, `u${nextId}`, rope, old.route, { path, crossings })
           : { id: `u${nextId}`, do: 'wrap', rope, path, crossings };
-        let shown: LooseRope = { route, crossings, openings };
+        let shown: LooseRope = { route, crossings, openings, pins };
         const added = routeLength(part, route) - oldLength;
         let pulling = false;
         if (pulls && openings.length > 0 && added > 0) {
           const fixed = others.filter((line) => !line.along);
           const pulled = pullEnd(
-            { network: base, part, rope, route, crossings, others: fixed },
+            { network: base, part, rope, route, crossings, pins, others: fixed },
             added,
           );
           if (pulled.amount > 0) {
@@ -362,6 +395,68 @@ export function createTying(
     };
   };
 
+  /** Pins the rope from where it was taken to where the mouse goes along it. */
+  const startPin = (grip: Grip & { kind: 'pin' }): Drag => {
+    const { rope, place: start } = grip;
+    const { route } = looseRope(scene.network, rope);
+    const { points, along } = find(scene.flat, rope);
+    if (!along) throw new Error(`Rope "${rope}" has no loose end`);
+    const count = along.length;
+    let index = Math.max(
+      0,
+      along.findIndex((place) => place >= start),
+    );
+    let step: Step | undefined;
+    return {
+      grip,
+      moveTo(to) {
+        const target = part.toPoint(to);
+        const away = (i: number) =>
+          Math.hypot(
+            (points[i * 3] as number) - target.x,
+            (points[i * 3 + 1] as number) - target.y,
+            (points[i * 3 + 2] as number) - target.z,
+          );
+        // Follows the rope step by step, so it does not jump to another part that passes close by.
+        for (let from = -1; from !== index; ) {
+          from = index;
+          for (const way of [-1, 1]) {
+            let passed = 0;
+            for (let i = from + way; i >= 0 && i < count && passed < PIN_STEP; i += way) {
+              passed += pathLength(points, Math.min(i, i - way), Math.max(i, i - way));
+              if (away(i) < away(index)) index = i;
+            }
+          }
+        }
+        const place = along[index] as number;
+        const [from, end] = [Math.min(start, place), Math.max(start, place)];
+        const [before, after] = [lengthBefore(part, route, from), lengthBefore(part, route, end)];
+        step = { id: `u${nextId}`, do: 'pin', rope, from: before, to: after };
+        const pin = { place, from, to: end, length: after - before };
+        return { taut: false, settled: true, pin };
+      },
+      finish: () => commit(step),
+      cancel: rebuild,
+    };
+  };
+
+  const togglePin = (rope: string, place: number, onlyRemove = false) => {
+    const { route, pins = [] } = looseRope(scene.network, rope);
+    const at = lengthBefore(part, route, place);
+    const width = ropeWidth(scene.network.ropes.get(rope) as RopeSpec);
+    const reach = Math.max(PIN_REACH, width);
+    const pin = nearestPin(pins, place);
+    if (pin) {
+      const from = lengthBefore(part, route, pin.from);
+      const to = lengthBefore(part, route, pin.to);
+      if (at > from - reach && at < to + reach) {
+        commit({ id: `u${nextId}`, do: 'unpin', rope, at: (from + to) / 2 });
+        return;
+      }
+    }
+    if (!onlyRemove) commit({ id: `u${nextId}`, do: 'pin', rope, from: at, to: at });
+  };
+
   const startTightening = (rope: string): Tightening => {
     const { network: base, flat: others } = scene;
     const total = base.ropes.get(rope)?.length ?? 0;
@@ -406,7 +501,8 @@ export function createTying(
     busy = true;
     const end = (kept: boolean) => {
       busy = false;
-      lastDrag = { tie, grip, at, mirror, moves, kept };
+      // A click moves nothing, and would only hide the drag before it.
+      if (moves.length > 0) lastDrag = { tie, grip, at, mirror, moves, kept };
     };
     return {
       grip: drag.grip,
@@ -458,12 +554,21 @@ export function createTying(
     startDrag(grip, at, mirror) {
       const start = () => {
         if (grip.kind === 'part') return startMove(grip);
+        if (grip.kind === 'pin') return startPin(grip);
         return grip.kind === 'end' ? startWrap(grip) : startPull(grip, at, mirror);
       };
       return recorded(start(), grip, at, mirror);
     },
     startTightening,
+    togglePin,
   };
+}
+
+/** How many places at the start of a path are the same as before. Its end never counts. */
+function samePlaces(path: Route['path'], before: Route['path']): number {
+  let same = 0;
+  while (same < path.length - 1 && path[same] === before[same]) same++;
+  return same;
 }
 
 /** A path that continues from a rope as it lies now, storing only what is new. */
@@ -474,8 +579,7 @@ function continued(
   old: Route,
   { path, crossings }: { path: Route['path']; crossings: readonly Crossing[] },
 ): WrapStep {
-  let kept = 0;
-  while (kept < path.length - 1 && path[kept] === old.path[kept]) kept++;
+  const kept = samePlaces(path, old.path);
   return {
     id,
     do: 'wrap',

@@ -186,6 +186,13 @@ Current limits:
 - A small loop may disappear only when no other rope runs through it.
 - Hand-tied knots stay about one and a half rope widths open, because ropes lie in layers and every crossing needs its own place.
 
+**Pins** hold stretches of the loose rope while tightening. The rope between two pins, or between a pin and an end, tightens on its own.
+
+- Pinned rope stays exactly where it is, also after several presses. It holds whatever it is wrapped around, and other parts of the rope stop at it.
+- A hand moves pinned rope like any other, and the pin moves along. Picking the rope up from its end removes the pins on it.
+- Dragging the end only pulls the rope after the last pin, so a pin keeps a hook further back from opening.
+- Pins belong to the network, counted along the path like crossings, and are worked out again from the steps.
+
 **Moving a part of the loose rope** is in `src/solver/movePart.ts`. It uses the rounds of the tightener, but moves a held place instead of shortening the rope.
 
 - Rope within about 6 cm and two rope widths of the held place follows it, less the further away it is. Everything else stays exactly where it is, as if it had full grip. As a loop is pulled out, its sides are left behind.
@@ -279,6 +286,7 @@ Rules:
 - A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed. Without `after`, a wrap replaces everything, including the tightening.
 - `tighten` on such a wrap is the rope, in centimetres, drawn out again after laying the path. It is set when dragging the end pulled a section, so one drag stays one step.
 - `{ "do": "move", "rope": "P", "at": 42.5, "to": {...} }` moves the place that many centimetres along the loose part, as it lies at that step. A wrap after it uses `after`, as after tightening. `passing` lists the ropes it passes on the way: `{ "rope": "L", "at": 25.1, "under": true }`, with `at` in centimetres along that rope. It stops at ropes that are not listed.
+- `{ "do": "pin", "rope": "P", "from": 20, "to": 32.5 }` pins that stretch, in centimetres along the loose part as it lies at that step. Both are the same for a single place. Pins that touch become one. `{ "do": "unpin", "rope": "P", "at": 26 }` removes the nearest pin.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
@@ -303,6 +311,8 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Left-drag on a rope between knots | Pull it over the surface |
 | Left-drag on the yellow end | Wrap the loose rope |
 | Left-drag anywhere else on the loose rope | Move that part of it |
+| Click on the loose rope | Pin that place, or remove the pin there |
+| Left-drag along the loose rope with the "Pin rope" switch on, or P | Pin that stretch |
 | Left-drag elsewhere, right-drag anywhere | Rotate |
 | Wheel | Zoom |
 | Shift while dragging the loose rope, or the "Go under" switch | Pass under the next rope instead of over it |
@@ -345,6 +355,7 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
 | Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
 | Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |
+| Pinning | Pinned rope stays exactly, the rest gets tight, knots stay tied, moving it takes the pin along, an unpinned rope tightens again, replay gives the same |
 | Giving way | A hooked section opens until taut, over and under stay, ropes do not overlap, no jump on release, replay gives the same |
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
 | Repeatability | Same steps twice give identical numbers; undo equals replay |

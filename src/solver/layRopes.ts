@@ -80,6 +80,14 @@ export function pathLength(points: ArrayLike<number>, first: number, last: numbe
   return total;
 }
 
+/** The point nearest to a place along the path of a loose rope. */
+export function pointOfPlace({ along, points }: RopeLine, place: number): number {
+  const next = along?.findIndex((at) => at >= place) ?? 0;
+  if (!along || next <= 0) return next < 0 ? points.length / 3 - 1 : 0;
+  const [before, after] = [along[next - 1] as number, along[next] as number];
+  return place - before < after - place ? next - 1 : next;
+}
+
 function addSection(
   { points, along }: { points: number[]; along: number[] },
   section: Section,

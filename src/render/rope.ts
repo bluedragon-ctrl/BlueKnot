@@ -4,7 +4,7 @@ import type { Network, NetworkNode } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import { wrapKnot } from '../shapes/knots.ts';
 import type { ShapePart } from '../shapes/shape.ts';
-import type { RopeLine } from '../solver/layRopes.ts';
+import { pointOfPlace, type RopeLine } from '../solver/layRopes.ts';
 import { strandLines } from '../solver/strands.ts';
 
 const SIDES = 12;
@@ -15,6 +15,7 @@ const GRAB_COLOUR = 0xffc247;
 const UNDER_COLOUR = 0x35c2a5;
 const TAUT_COLOUR = 0xff5a36;
 const MARK_COLOUR = 0xff00c8;
+const PIN_COLOUR = 0xf6f1e4;
 
 /** A stretch of rope that is, or can be, held by the user. */
 export interface Highlight {
@@ -24,6 +25,8 @@ export interface Highlight {
   readonly taut: boolean;
   /** The rope goes under what it reaches next. */
   readonly under: boolean;
+  /** The stretch is being pinned. */
+  readonly pin?: boolean;
 }
 
 /** Draws one rope from solver output. */
@@ -47,20 +50,58 @@ export function createRope(network: Network, line: RopeLine, part: ShapePart): T
     handle.castShadow = true;
     group.add(handle);
   }
+  for (const section of network.sections) {
+    if (section.rope !== line.rope) continue;
+    for (const { from, to } of section.pins ?? []) {
+      addPin(group, rope, line, pointOfPlace(line, from), pointOfPlace(line, to), part);
+    }
+  }
   return group;
+}
+
+/** A light sleeve over a pinned stretch, with a pin at each end of it, or one for a place. */
+function addPin(
+  group: THREE.Group,
+  rope: RopeSpec,
+  line: RopeLine,
+  first: number,
+  last: number,
+  part: ShapePart,
+): void {
+  const material = new THREE.MeshStandardMaterial({
+    color: PIN_COLOUR,
+    roughness: 0.4,
+    // Pins stay easy to find on the dark side of the object.
+    emissive: PIN_COLOUR,
+    emissiveIntensity: 0.45,
+  });
+  if (last > first) {
+    const stretch = { ...line, points: line.points.slice(first * 3, (last + 1) * 3) };
+    addStrands(group, rope, stretch, (rope.thickness / 2) * 1.06, part, material);
+  }
+  // Large enough to find on thin rope.
+  const size = 0.45 + rope.thickness * 0.5;
+  for (const index of new Set([first, last])) {
+    const head = new THREE.Mesh(new THREE.SphereGeometry(size, 24, 16), material);
+    const point = new THREE.Vector3().fromArray(line.points, index * 3);
+    const { x, y, z } = part.normal(point);
+    head.position.copy(point).addScaledVector(new THREE.Vector3(x, y, z), rope.thickness / 2);
+    head.castShadow = true;
+    group.add(head);
+  }
 }
 
 /** Draws a slightly thicker, bright rope over a stretch of rope. */
 export function createHighlight(
   network: Network,
   line: RopeLine,
-  { first, last, taut, under }: Highlight,
+  { first, last, taut, under, pin }: Highlight,
   part: ShapePart,
 ): THREE.Group {
   const group = new THREE.Group();
   const rope = network.ropes.get(line.rope) as RopeSpec;
   const material = new THREE.MeshStandardMaterial({
-    color: taut ? TAUT_COLOUR : under ? UNDER_COLOUR : GRAB_COLOUR,
+    color: pin ? PIN_COLOUR : taut ? TAUT_COLOUR : under ? UNDER_COLOUR : GRAB_COLOUR,
     roughness: 0.6,
   });
   const stretch = { ...line, points: line.points.slice(first * 3, (last + 1) * 3) };

@@ -6,9 +6,18 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.11.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.12.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** takes the slack out of it, except where it is pinned. A click on the red rope pins that place, and with "Pin rope" on, dragging along it pins a stretch. Hooked around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
 
 **Report problem** (or R) saves what is on screen as a file, with everything done since the last reset. `npm run report` replays it and says where ropes cut into each other or lie in the wrong order. See `ARCHITECTURE.md`, section 9.
+
+**Waiting for the user's review of pinning the red rope (0.12.0).** To try:
+
+- Lay a loop, click its far end and hold Tighten. The loop stays, and the rest gets tight. Click the pin to remove it, and tighten again.
+- Switch "Pin rope" on, or press P, and drag along the loop of a slipped knot. Then tighten. The loop keeps its shape and size.
+- Drag a pinned place by hand. The pin moves along.
+- Pin a place behind a hook and drag the yellow end away. The blue ropes stay closed.
+- Judge whether a click is a good way to pin, or happens by accident.
+- Judge whether pinned rope should also hold while rope beside it is moved by hand. It gives way to the hand now.
 
 **Waiting for the user's review of single ropes (0.11.0).** To try:
 
@@ -42,6 +51,9 @@ Version 0.11.0. Two ropes with three knots lie on a cylinder. Sections between k
 Known weak points:
 
 - Pushing red rope towards its nearby end curls it up, because the end does not move. Moving back along straight rope picks it up instead, but not where another rope crosses it.
+- Pinning a single place inside a knot can leave a pinched bend right beside the pin when tightened. With 4 places tried in each of three knots, at four thicknesses, this happened in 4 of 48 cases with doubled ropes and 13 of 48 with single ones. More rounds of rounding, or a longer pin, only moved the pinch.
+- Tightening a pinned knot around the blue ropes can add a pair of crossings of the red rope with itself that mean nothing. This happened in 5 of 512 cases. None lost a crossing.
+- The last 6 cm of the red rope cannot be pinned with a click, as that is where its end is taken.
 - Taken right beside a place where the red rope crosses itself, a loop may not form with thick rope. The crossing slides past the hand instead. In tests with a small loop this happened in 2 of 24 cases, at 10 and 16 mm.
 - Loops of a single red rope thinner than 8 mm get no smaller than those of a doubled 4 mm rope. Its tight knots look a little loose.
 - Tightening a hitch can rarely add a pair of crossings that mean nothing, or let the rope slip off itself. In tests with single ropes in slightly different places this happened in about 1 of 100 cases, and never with doubled ropes.
@@ -62,18 +74,18 @@ Known weak points:
 
 Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
 
-## Next: pin the red rope (0.12.0)
+## Next: classical knots as a test of the engine
 
-Pin a place on the red rope, so that Tighten leaves it alone. Needed to keep the size of loops and bows, and to tighten one part of a tie without the rest.
+The user's proposal: tie well-known knots with the red rope and see how far the engine gets. The result decides between ready-made knot shapes and ropes simulated fully in 3D ("Judge hand-tied knots" below). A hook, a hitch, an overhand knot and a slipped overhand knot are tested already.
 
-- [ ] Decide how to pin. Proposed: click a place on the red rope to pin it, and click the pin to remove it. A pin is visible on the rope.
-- [ ] Decide what a pin holds. Proposed: the place itself. Rope between two pins, or between a pin and the fixed start, then still tightens on its own. To keep a whole loop, a stretch has to be held, for example by dragging along it.
-- [ ] Decide whether a pinned place can still be dragged by hand. Proposed: yes, and the pin moves along.
-- [ ] Hold pinned rope in `solver/tighten.ts`. Points can be held still already (`frozen`), as for the loop of a slipped knot.
-- [ ] Store pins as steps in the tie, so that replay gives the same result. They have to stay on the same rope when it is moved, tightened or wrapped further.
-- [ ] Tests at all three thicknesses: pinned rope does not move when tightening, the rest gets tight, knots stay tied, removing the pin lets it tighten.
+- [ ] Tie these as test routes around the blue ropes, in `src/app/handTying.ts`: figure-eight, cow hitch, clove hitch, munter hitch. Around the object too, where that is the usual way.
+- [ ] Check each at all three thicknesses, doubled and single: the crossings stay when tightened, twice in a row as well, and replay gives the same.
+- [ ] Measure how each looks when tight with `inspectRopes`: overlaps, wrong order. Save a picture of each for the user to judge.
+- [ ] Write the results as a table: stays tied, looks right, what goes wrong.
+- [ ] Say which knots cannot be tied at all, and why. Expected: those needing two free ends, such as the reef knot, as only the red rope has a loose end.
+- [ ] Recommend a way forward. Do not fix single knots on the way.
 
-**Stop for review.**
+This only adds tests and measurements, so it needs no new version unless something in the app changes. **Stop for review.**
 
 ## Rope problems
 
@@ -97,7 +109,7 @@ Order may change after each review.
    - Decided: knots do not pass rope from one strand to the other. Each strand has its own extra length between the knots, so pulling one leaves the other alone. Proposed: the same limit as a section has now, so it still goes taut.
    - Decided: a "Single strand" switch next to "Mirror pulls", off at first, so both strands are pulled as now. Proposed: S as its shortcut, and mirroring pulls the matching strand on the other side.
    - Open: whether the loose red rope can be split. Proposed: not at first, as its strands have no second knot to meet at.
-2. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
+2. **Judge hand-tied knots**, with the results of the classical knots. If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
 3. **Tune the feel.**
    - Let rope slide through the held point. Now it stays at the same place along the rope, so pulling up or down goes taut early.
    - Make the corner at the held point rounder than the rope needs, if it still looks too pointed.
@@ -105,7 +117,7 @@ Order may change after each review.
    - Decide between Space, the right button and automatic turning at the edge.
    - Click a crossing to swap over and under afterwards.
    - Light the side facing the camera. The back of the object is dark while wrapping.
-4. **Lock, slack and tightness.** Lock a finished blue section, show the remaining slack, adjust tightness. Pinning the red rope comes earlier, in 0.12.0. Pinning while holding a rope could be a click with another button, as in Marvelous Designer.
+4. **Lock, slack and tightness.** Lock a finished blue section, show the remaining slack, adjust tightness. The red rope can be pinned since 0.12.0. Pinning while holding a rope could be a click with another button, as in Marvelous Designer.
 5. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
 6. **Save and load.** In the browser, plus export and import as a file.
 7. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
@@ -146,6 +158,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.12.0: places and stretches of the red rope can be pinned, so that Tighten leaves them alone
 - 0.11.0: the blue ropes and the red one can be single or doubled. A loop pulled back from under a rope no longer stays hooked. Ropes no longer sink a little into those they cross
 - 0.10.0: a moved part of the red rope passes over other ropes, or under them with Shift. Loops pulled through a loop hold when tightened, as in a slipped knot. Moving back along the rope picks it up
 - 0.9.0: problem reports. A marked place, a note, a picture and all actions are saved as a file, which can be replayed and measured. A tightened rope is now also the same when another browser rounds the last digits differently
