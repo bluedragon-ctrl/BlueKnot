@@ -4,7 +4,7 @@ import type { Network, NetworkNode } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import { wrapKnot } from '../shapes/knots.ts';
 import type { ShapePart } from '../shapes/shape.ts';
-import { pointOfPlace, type RopeLine } from '../solver/layRopes.ts';
+import { cutLine, pointOfPlace, type RopeLine } from '../solver/layRopes.ts';
 import { strandLines } from '../solver/strands.ts';
 
 const SIDES = 12;
@@ -76,7 +76,7 @@ function addPin(
     emissiveIntensity: 0.45,
   });
   if (last > first) {
-    const stretch = { ...line, points: line.points.slice(first * 3, (last + 1) * 3) };
+    const stretch = cutLine(line, first, last);
     addStrands(group, rope, stretch, (rope.thickness / 2) * 1.06, part, material);
   }
   // Large enough to find on thin rope.
@@ -104,7 +104,7 @@ export function createHighlight(
     color: pin ? PIN_COLOUR : taut ? TAUT_COLOUR : under ? UNDER_COLOUR : GRAB_COLOUR,
     roughness: 0.6,
   });
-  const stretch = { ...line, points: line.points.slice(first * 3, (last + 1) * 3) };
+  const stretch = cutLine(line, first, last);
   addStrands(group, rope, stretch, (rope.thickness / 2) * 1.12, part, material);
   if (line.along && last === line.along.length - 1) {
     // Covers the handle, which keeps its own colour underneath.

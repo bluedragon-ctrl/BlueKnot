@@ -1,11 +1,13 @@
 import type { SurfacePosition } from '../model/geometry.ts';
-import type { LooseChange, Network, Opening, Pin, Section } from '../model/network.ts';
+import type { InSpace, LooseChange, Network, Opening, Pin, Section } from '../model/network.ts';
 import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import type { RopeLine } from './layRopes.ts';
-import { addPlaces, movePart, placeAt } from './movePart.ts';
+import { stillInSpace } from './lift3d.ts';
+import { addPlaces, lengthBefore, movePart, placeAt } from './movePart.ts';
 import { distanceBetween, type Route } from './route.ts';
 import { createTightener, SPACING } from './tighten.ts';
+import { tighten3D } from './tighten3d.ts';
 
 /** How the loose part of a rope lies. */
 export interface LooseRope {
@@ -15,6 +17,8 @@ export interface LooseRope {
   readonly openings?: readonly Opening[];
   /** Stretches that tightening leaves alone, in order and apart from each other. */
   readonly pins?: readonly Pin[];
+  /** Where its strands are, as far as it was tightened in 3D and not moved since. */
+  readonly space?: InSpace;
 }
 
 /** Works out how the other ropes lie, with the pulls and openings of the given network. */
@@ -63,11 +67,24 @@ export function rememberLooseRope(
   if (key) cache.set(key, loose);
 }
 
+/** Whether something has to be tightened in 3D first, which can take seconds. */
+export function needsPulling(network: Network, cache: LooseCache): boolean {
+  if (!network.in3D) return false;
+  return network.sections.some((section) => {
+    if (!section.route || !section.laidEnd) return false;
+    const keys = cacheKeys(network, section);
+    return section.changes?.some(
+      (change, i) => change.kind === 'tighten' && !change.fromEnd && !cache.has(keys[i] as string),
+    );
+  });
+}
+
 /** One key for each change of a loose rope, made of everything its result depends on. */
 function cacheKeys(network: Network, section: Section): string[] {
   const { route, laidEnd, crossings, changes = [] } = section;
   const nodes = [...network.nodes.values()].filter((node) => node.id !== section.to);
-  let key = JSON.stringify([[...network.ropes.values()], nodes, route, laidEnd, crossings]);
+  const { ropes, in3D } = network;
+  let key = JSON.stringify([[...ropes.values()], in3D, nodes, route, laidEnd, crossings]);
   return changes.map((change) => {
     key += JSON.stringify(change);
     return key;
@@ -85,6 +102,7 @@ export function looseRope(network: Network, rope: string): LooseRope {
     crossings: section.crossings ?? [],
     openings: network.openings ?? [],
     pins: section.pins ?? [],
+    space: section.space ?? [],
   };
 }
 
@@ -102,6 +120,7 @@ export function withLooseRope(network: Network, rope: string, loose: LooseRope):
     route: loose.route.path.slice(0, -1),
     crossings: loose.crossings,
     pins: loose.pins ?? [],
+    space: loose.space ?? [],
   };
   return {
     ...network,
@@ -120,16 +139,73 @@ export function lengthOfPlaces(part: ShapePart, { start, path }: Route, count: n
   return total;
 }
 
-/** Moves crossings along the path, for a path that starts at another place. */
-export function renumber(crossings: readonly Crossing[], by: number): Crossing[] {
+/**
+ * Crossings for a path that continues after the first `kept` places of another one. Where the rope
+ * crosses what stayed, `with` counts back in centimetres. How many places a tightened rope has
+ * depends on its thickness and on how it was tightened, so their numbers would not fit later.
+ */
+export function crossingsAfter(
+  part: ShapePart,
+  route: Route,
+  kept: number,
+  crossings: readonly Crossing[],
+): Crossing[] {
+  const size = lengthBefore(part, route, kept);
+  const back = (place: number) =>
+    place < kept ? lengthBefore(part, route, place) - size : place - kept;
+  return crossings
+    .filter((c) => c.at >= kept)
+    .map((c) => ({
+      ...c,
+      at: c.at - kept,
+      ...(c.with === undefined ? {} : { with: back(c.with) }),
+    }));
+}
+
+/** The other way round. */
+function crossingsFrom(
+  part: ShapePart,
+  { start, path }: Route,
+  kept: number,
+  crossings: readonly Crossing[],
+): Crossing[] {
+  const placeBefore = (distance: number) => {
+    let left = distance;
+    for (let i = kept; i > 0; i--) {
+      const piece = distanceBetween(part, path[i - 2] ?? start, path[i - 1] as SurfacePosition);
+      if (piece >= left) return i - left / (piece || 1);
+      left -= piece;
+    }
+    return 0;
+  };
   return crossings.map((c) => ({
     ...c,
-    at: c.at + by,
-    ...(c.with === undefined ? {} : { with: c.with + by }),
+    at: c.at + kept,
+    ...(c.with === undefined ? {} : { with: c.with < 0 ? placeBefore(-c.with) : c.with + kept }),
   }));
 }
 
 function carryOut(
+  change: LooseChange,
+  before: LooseRope,
+  rope: string,
+  network: Network,
+  part: ShapePart,
+  settledRopes: SettledRopes,
+): LooseRope {
+  if (change.kind === 'tighten' && network.in3D) {
+    // Pulling the end does not pull other ropes in 3D yet. The next tightening does.
+    if (change.fromEnd) return before;
+    const { pulls, amount, rounds, tight } = change;
+    const then = withLooseRope({ ...network, pulls }, rope, before);
+    const until = tight ? {} : rounds === undefined ? { amount } : { rounds };
+    return tighten3D({ network: then, part, rope, others: settledRopes(then) }, until);
+  }
+  const after = changeLaid(change, before, rope, network, part, settledRopes);
+  return { ...after, space: stillInSpace(before, after.route) };
+}
+
+function changeLaid(
   change: LooseChange,
   { route, crossings, openings = [], pins = [] }: LooseRope,
   rope: string,
@@ -154,8 +230,10 @@ function carryOut(
     const others = settledRopes(then).filter((line) => !line.along);
     const input = { network: then, part, rope, route, crossings, pins, others };
     if (change.kind === 'move') return movePart(input, change.at, change.to, change.passing);
-    const { amount, fromEnd = false } = change;
-    return createTightener({ ...input, fromEnd }).tightenTo(amount);
+    const { amount, rounds, tight, fromEnd = false } = change;
+    // Tight in 3D means tight here as well, but not after the same length.
+    const wished = tight && rounds !== undefined ? Number.POSITIVE_INFINITY : amount;
+    return createTightener({ ...input, fromEnd }).tightenTo(wished);
   }
   let kept = 0;
   let passed = 0;
@@ -167,7 +245,10 @@ function carryOut(
   }
   return {
     route: { start: route.start, path: [...route.path.slice(0, kept), ...change.path] },
-    crossings: [...crossings.filter((c) => c.at < kept), ...renumber(change.crossings, kept)],
+    crossings: [
+      ...crossings.filter((c) => c.at < kept),
+      ...crossingsFrom(part, route, kept, change.crossings),
+    ],
     openings: stillHeld(openings, kept),
     pins: stillPinned(pins, kept),
   };

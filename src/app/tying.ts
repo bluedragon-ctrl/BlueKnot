@@ -14,14 +14,16 @@ import {
 import type { ShapePart } from '../shapes/shape.ts';
 import { updateCrossings } from '../solver/crossings.ts';
 import { layRopes, pathLength, type RopeLine } from '../solver/layRopes.ts';
+import { liftRopes, lowerRopes, stillInSpace } from '../solver/lift3d.ts';
 import {
+  crossingsAfter,
   type LooseCache,
   type LooseRope,
   lengthOfPlaces,
   looseRope,
   nearestPin,
+  needsPulling,
   rememberLooseRope,
-  renumber,
   resolveLooseRopes,
   stillHeld,
   stillPinned,
@@ -33,6 +35,7 @@ import type { Meeting } from '../solver/passing.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
 import { canPull, createTightener, pullEnd } from '../solver/tighten.ts';
+import { type Calculator, calculateHere, type Pulled } from './calculator.ts';
 
 /** What is on screen: the result of a tie's steps, possibly with an unfinished one. */
 export interface Scene {
@@ -124,6 +127,8 @@ export interface TightenState {
   readonly left: number;
   /** Nothing more can be taken out. */
   readonly tight: boolean;
+  /** Only in 3D: false while rope still makes room for its thickness. It is not a result yet. */
+  readonly ready: boolean;
 }
 
 /** Pulling slack out of a loose rope, from pressing the button to letting go. */
@@ -140,8 +145,10 @@ export interface Tying {
   readonly tie: Tie;
   /** The last finished or cancelled drag since the last reset. */
   readonly lastDrag: DragRecord | undefined;
-  /** A rope is being dragged or tightened. */
+  /** A rope is being dragged or tightened, or the ropes are still being worked out. */
   readonly busy: boolean;
+  /** Tightens ropes as strands in space, and works everything out again from the steps. */
+  setIn3D(in3D: boolean): void;
   setThickness(thickness: number): void;
   /** Makes ropes single or doubled, and works everything out again from the steps. */
   setStrands(choice: Partial<StrandChoice>): void;
@@ -180,6 +187,15 @@ export function solveTie(tie: Tie, part: ShapePart, cache: LooseCache) {
   return { ...result, network, flat, lines: stackRopes(network, part, flat) };
 }
 
+export interface TyingOptions {
+  /** Tightens ropes as strands in space. */
+  readonly in3D?: boolean;
+  /** Does the slow work. It is done here if missing. */
+  readonly calculator?: Calculator;
+  /** Told when ropes start to be worked out beside the drawing, and when that is done. */
+  readonly onWork?: (isWorking: boolean) => void;
+}
+
 /** Holds the tie being made, and turns drags into steps. `startSteps` continues an earlier tie. */
 export function createTying(
   part: ShapePart,
@@ -187,7 +203,9 @@ export function createTying(
   onChange: (scene: Scene) => void,
   startSteps: readonly Step[] = [],
   startStrands = DOUBLED,
+  { in3D: startIn3D = false, calculator = calculateHere(part), onWork }: TyingOptions = {},
 ): Tying {
+  let in3D = startIn3D;
   let thickness = startThickness;
   let strands = startStrands;
   let steps = startSteps;
@@ -198,7 +216,7 @@ export function createTying(
 
   const tieWith = (extra: readonly Step[]): Tie => {
     const tie = createStartingTie(thickness, strands);
-    return { ...tie, steps: [...tie.steps, ...steps, ...extra] };
+    return { ...tie, in3D, steps: [...tie.steps, ...steps, ...extra] };
   };
   const solve = (extra: readonly Step[]) => solveTie(tieWith(extra), part, cache);
 
@@ -207,7 +225,28 @@ export function createTying(
     scene = next;
     onChange(scene);
   };
-  const rebuild = () => show(solve([]));
+  /** Stops working out the ropes, when they changed again meanwhile. */
+  let stopWaiting: (() => void) | undefined;
+  const rebuild = () => {
+    stopWaiting?.();
+    stopWaiting = undefined;
+    const tie = tieWith([]);
+    if (!calculator.solve || !needsPulling(buildNetwork(tie), cache)) {
+      busy = false;
+      show(solveTie(tie, part, cache));
+      return;
+    }
+    // Until they are ready, the old ropes show the new thickness.
+    busy = true;
+    stopWaiting = calculator.solve(tie, (results) => {
+      stopWaiting = undefined;
+      for (const [key, loose] of results) cache.set(key, loose);
+      rebuild();
+      onWork?.(false);
+    });
+    show(inOtherSize(scene, tie));
+    onWork?.(true);
+  };
   const commit = (step: Step | undefined) => {
     if (step) {
       steps = [...steps, step];
@@ -248,7 +287,9 @@ export function createTying(
     const isTightened = steps.some((s) => s.do === 'tighten' && s.rope === rope);
     // Such places are not stored, so the new path only says what comes after them.
     const isChanged = steps.some((s) => s.do !== 'wrap' && 'rope' in s && s.rope === rope);
+    // In 3D, only the button pulls. Dragging the end lays more rope.
     const pulls =
+      !in3D &&
       isTightened &&
       canPull({ network: base, part, rope, ...old, others: others.filter((l) => !l.along) });
     const oldLength = routeLength(part, old.route);
@@ -278,7 +319,8 @@ export function createTying(
         }
         const { openings = [] } = base;
 
-        const uncrossed = withLooseRope(base, rope, { route, crossings: [], openings });
+        const space = stillInSpace(old, route);
+        const uncrossed = withLooseRope(base, rope, { route, crossings: [], openings, space });
         const flat = flatRopes(uncrossed, part, others);
         const met = updateCrossings({
           lines: flat,
@@ -296,7 +338,7 @@ export function createTying(
         step = isChanged
           ? continued(part, `u${nextId}`, rope, old.route, { path, crossings })
           : { id: `u${nextId}`, do: 'wrap', rope, path, crossings };
-        let shown: LooseRope = { route, crossings, openings, pins };
+        let shown: LooseRope = { route, crossings, openings, pins, space };
         const added = routeLength(part, route) - oldLength;
         let pulling = false;
         if (pulls && openings.length > 0 && added > 0) {
@@ -375,7 +417,7 @@ export function createTying(
           return stop ? [] : [{ ...p, under }];
         });
         const moved = movePart(input, at, to, known, meeting);
-        shown = moved;
+        shown = { ...moved, space: stillInSpace(old, moved.route) };
         met = moved;
         const { passing } = moved;
         step = { id: `u${nextId}`, do: 'move', rope, at, to, passing };
@@ -457,7 +499,54 @@ export function createTying(
     if (!onlyRemove) commit({ id: `u${nextId}`, do: 'pin', rope, from: at, to: at });
   };
 
+  const startTightening3D = (rope: string): Tightening => {
+    const { network: base, flat } = scene;
+    const total = base.ropes.get(rope)?.length ?? 0;
+    const others = flat.filter((line) => !line.along);
+    const input = { network: base, part, rope, others };
+    const lifted = liftRopes(input);
+    const pulling = calculator.startPull(lifted.strands);
+    let last: Pulled | undefined;
+    let turns = routeTurns(looseRope(base, rope).route);
+    let left = total - routeLength(part, looseRope(base, rope).route);
+    busy = true;
+    const showRope = (loose: LooseRope) => {
+      const network = withLooseRope(base, rope, loose);
+      const lying = flatRopes(network, part, others);
+      show({ network, flat: lying, lines: stackRopes(network, part, lying) });
+    };
+    return {
+      advance(more) {
+        const next = pulling.advance(more);
+        if (next && next !== last) {
+          last = next;
+          const loose = lowerRopes(input, lifted, next.strands, false);
+          showRope(loose);
+          turns = routeTurns(loose.route);
+          left = Math.max(0, total - routeLength(part, loose.route));
+        }
+        const { amount = 0, tight = false, ready = false } = last?.state ?? {};
+        return { amount, turns, left, tight, ready };
+      },
+      finish() {
+        pulling.stop();
+        busy = false;
+        if (!last?.state.ready) {
+          rebuild();
+          return;
+        }
+        const { amount, rounds, tight } = last.state;
+        const step: Step = { id: `u${nextId}`, do: 'tighten', rope, amount, rounds, tight };
+        // Repeating as many rounds gives the same result, which the tests check.
+        const loose = lowerRopes(input, lifted, last.strands, true);
+        rememberLooseRope(buildNetwork(tieWith([step])), rope, loose, cache);
+        commit(step);
+      },
+    };
+  };
+
   const startTightening = (rope: string): Tightening => {
+    if (in3D) return startTightening3D(rope);
     const { network: base, flat: others } = scene;
     const total = base.ropes.get(rope)?.length ?? 0;
     const fixed = others.filter((line) => !line.along);
@@ -476,7 +565,7 @@ export function createTying(
         }
         const { route, tight } = next;
         const left = Math.max(0, total - routeLength(part, route));
-        return { amount, turns: routeTurns(route), left, tight };
+        return { amount, turns: routeTurns(route), left, tight, ready: true };
       },
       finish() {
         busy = false;
@@ -539,6 +628,11 @@ export function createTying(
       cache.clear();
       rebuild();
     },
+    setIn3D(value) {
+      in3D = value;
+      // Both results are kept, so that switching to and fro is quick.
+      rebuild();
+    },
     setStrands(choice) {
       strands = { ...strands, ...choice };
       cache.clear();
@@ -564,6 +658,19 @@ export function createTying(
   };
 }
 
+/** The same ropes in another thickness, or single instead of doubled, until they are worked out. */
+function inOtherSize({ network, lines, flat }: Scene, tie: Tie): Scene {
+  const ropes = new Map(tie.ropes.map((rope) => [rope.id, rope]));
+  const isSame = ({ rope }: RopeLine) =>
+    ropes.get(rope)?.strands === network.ropes.get(rope)?.strands;
+  const changed = (line: RopeLine): RopeLine => {
+    const { space, ...rest } = line;
+    // A new object, as lines that stay the same are not drawn again.
+    return space && isSame(line) ? { ...rest, space } : rest;
+  };
+  return { network: { ...network, ropes }, flat, lines: lines.map(changed) };
+}
+
 /** How many places at the start of a path are the same as before. Its end never counts. */
 function samePlaces(path: Route['path'], before: Route['path']): number {
   let same = 0;
@@ -585,10 +692,7 @@ function continued(
     do: 'wrap',
     rope,
     path: path.slice(kept),
-    crossings: renumber(
-      crossings.filter((c) => c.at >= kept),
-      -kept,
-    ),
+    crossings: crossingsAfter(part, old, kept, crossings),
     after: lengthOfPlaces(part, old, kept),
   };
 }

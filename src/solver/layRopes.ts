@@ -1,5 +1,5 @@
 import type { SurfacePosition, Vec3 } from '../model/geometry.ts';
-import type { Network, NetworkNode, Section } from '../model/network.ts';
+import type { InSpace, Network, NetworkNode, Section } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
@@ -13,6 +13,15 @@ export interface RopeLine {
   readonly sections: readonly SectionLine[];
   /** Only for a rope with a loose end: each point's place along the path, as in `Crossing`. */
   readonly along?: Float64Array;
+  /** Where strands were worked out in 3D. Elsewhere they follow from the centre line. */
+  readonly space?: SpaceLine;
+}
+
+export interface SpaceLine {
+  /** x, y, z of each strand, with as many points as the centre line. */
+  readonly strands: readonly Float64Array[];
+  /** 1 for each point where they are known. */
+  readonly known: Uint8Array;
 }
 
 /** The part of a rope's line that belongs to one section. */
@@ -61,11 +70,48 @@ export function layRopes(network: Network, part: ShapePart): RopeLine[] {
       length: pathLength(line.points, first, last) + section.slack,
     });
   }
-  const loose = new Set(network.sections.filter((s) => s.route).map((s) => s.rope));
   return [...lines].map(([rope, { points, sections, along }]) => {
     const line = { rope, points: Float64Array.from(points), sections };
-    return loose.has(rope) ? { ...line, along: Float64Array.from(along) } : line;
+    const loose = network.sections.find((s) => s.rope === rope && s.route);
+    if (!loose) return line;
+    return putInSpace({ ...line, along: Float64Array.from(along) }, loose.space);
   });
+}
+
+/** Moves a loose rope to where it lies in space, as far as that is known. */
+function putInSpace(line: RopeLine & { along: Float64Array }, space: InSpace = []): RopeLine {
+  const count = space.find((strands) => strands)?.length;
+  if (count === undefined) return line;
+  const { points, along, sections } = line;
+  const strands = Array.from({ length: count }, () => points.slice());
+  const known = new Uint8Array(along.length);
+  for (let i = sections.at(-1)?.first ?? 0; i < along.length; i++) {
+    // Only places have an entry, not the points between two of them.
+    const here = space[along[i] as number];
+    if (!here) continue;
+    known[i] = 1;
+    points.fill(0, i * 3, i * 3 + 3);
+    here.forEach(({ x, y, z }, s) => {
+      (strands[s] as Float64Array).set([x, y, z], i * 3);
+      [x, y, z].forEach((value, axis) => {
+        points[i * 3 + axis] = (points[i * 3 + axis] as number) + value / count;
+      });
+    });
+  }
+  return { ...line, space: { strands, known } };
+}
+
+/** A stretch of a line, from one point to another. */
+export function cutLine(line: RopeLine, first: number, last: number): RopeLine {
+  const cut = (points: Float64Array) => points.slice(first * 3, (last + 1) * 3);
+  const { space } = line;
+  return {
+    ...line,
+    points: cut(line.points),
+    ...(space && {
+      space: { strands: space.strands.map(cut), known: space.known.slice(first, last + 1) },
+    }),
+  };
 }
 
 /** Length of a rope line between two of its points. */
@@ -105,7 +151,10 @@ function addSection(
   const spacing = section.route ? Math.min(SPACING, rope.thickness) : SPACING * pointScale(rope);
   const stops = [start, ...(section.route ?? []), end];
   stops.slice(1).forEach((stop, i) => {
-    addStraight(points, stops[i] as SurfacePosition, stop, spacing, rope, part);
+    // Places in space are as close as they have to be.
+    const isKnown = section.space?.[i] && section.space[i + 1];
+    const apart = isKnown ? Number.POSITIVE_INFINITY : spacing;
+    addStraight(points, stops[i] as SurfacePosition, stop, apart, rope, part);
     // Fixed sections before the loose end all count as its start.
     const added = points.length / 3 - along.length;
     const first = i === 0 && along.length === 0 ? 0 : 1;
