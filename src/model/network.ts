@@ -4,12 +4,14 @@ import type {
   KnotStep,
   MoveStep,
   Passing,
+  PinStep,
   PlaceStep,
   Pull,
   PullStep,
   RopeSpec,
   Tie,
   TightenStep,
+  UnpinStep,
   WrapStep,
 } from './tie.ts';
 
@@ -33,6 +35,8 @@ export interface Section {
   readonly route?: readonly SurfacePosition[];
   /** Where a loose end passes over or under other ropes. */
   readonly crossings?: readonly Crossing[];
+  /** Stretches of a loose end that tightening leaves alone. The solver works these out. */
+  readonly pins?: readonly Pin[];
   /** What happened to the loose end after that, in order. The solver works these out. */
   readonly changes?: readonly LooseChange[];
   /** Where the end was before those changes. */
@@ -45,6 +49,8 @@ export type LooseChange =
       readonly amount: number;
       /** Pulls made before this, as they decide where the other ropes were. */
       readonly pulls: readonly Pull[];
+      /** Pulled at its end, so rope before the last pin stays. */
+      readonly fromEnd?: boolean;
     }
   | {
       readonly kind: 'move';
@@ -59,7 +65,15 @@ export type LooseChange =
       readonly after: number;
       readonly path: readonly SurfacePosition[];
       readonly crossings: readonly Crossing[];
-    };
+    }
+  | { readonly kind: 'pin'; readonly from: number; readonly to: number }
+  | { readonly kind: 'unpin'; readonly at: number };
+
+/** A pinned stretch of a loose rope, from one place of its path to another, as in `Crossing`. */
+export interface Pin {
+  readonly from: number;
+  readonly to: number;
+}
 
 export interface Network {
   readonly ropes: ReadonlyMap<string, RopeSpec>;
@@ -94,6 +108,8 @@ export class StepError extends Error {
     this.stepId = stepId;
   }
 }
+
+type LooseStep = WrapStep | TightenStep | MoveStep | PinStep | UnpinStep;
 
 /** Carries out the steps of a tie and returns the resulting rope network. */
 export function buildNetwork(tie: Tie): Network {
@@ -169,7 +185,7 @@ export function buildNetwork(tie: Tie): Network {
     }
   };
 
-  const looseEnd = (step: WrapStep | TightenStep | MoveStep) => {
+  const looseEnd = (step: LooseStep) => {
     const sections = sectionsByRope.get(step.rope);
     const last = sections?.at(-1);
     if (!sections || !last?.route) {
@@ -195,12 +211,17 @@ export function buildNetwork(tie: Tie): Network {
     if (!(after >= 0)) throw new StepError(step.id, 'a path cannot continue before the start');
     const next: LooseChange[] = [{ kind: 'continue', after, path, crossings }];
     if (step.tighten !== undefined) {
-      next.push({ kind: 'tighten', amount: step.tighten, pulls: [...pulls.values()] });
+      next.push({
+        kind: 'tighten',
+        amount: step.tighten,
+        pulls: [...pulls.values()],
+        fromEnd: true,
+      });
     }
     change({ changes: [...(last.changes ?? []), ...next], laidEnd: last.laidEnd ?? before });
   };
 
-  const changeLoose = (step: TightenStep | MoveStep, next: LooseChange) => {
+  const changeLoose = (step: Exclude<LooseStep, WrapStep>, next: LooseChange) => {
     const { last, change } = looseEnd(step);
     // The end can move again later, so the first change remembers where it was.
     const laidEnd = last.laidEnd ?? (nodes.get(last.to) as NetworkNode).at;
@@ -219,12 +240,26 @@ export function buildNetwork(tie: Tie): Network {
     changeLoose(step, { kind: 'move', at, to, passing, pulls: [...pulls.values()] });
   };
 
+  const pin = (step: PinStep) => {
+    const { from, to } = step;
+    if (!(from >= 0 && to >= from))
+      throw new StepError(step.id, 'a pin cannot end before it starts');
+    changeLoose(step, { kind: 'pin', from, to });
+  };
+
+  const unpin = (step: UnpinStep) => {
+    if (!(step.at >= 0)) throw new StepError(step.id, 'a place cannot be before the start');
+    changeLoose(step, { kind: 'unpin', at: step.at });
+  };
+
   for (const step of tie.steps) {
     if (step.do === 'place') place(step);
     else if (step.do === 'knot') knot(step);
     else if (step.do === 'pull') pull(step);
     else if (step.do === 'wrap') wrap(step);
     else if (step.do === 'move') move(step);
+    else if (step.do === 'pin') pin(step);
+    else if (step.do === 'unpin') unpin(step);
     else tighten(step);
   }
   return {

@@ -1,11 +1,11 @@
 import type { SurfacePosition } from '../model/geometry.ts';
-import type { LooseChange, Network, Opening, Section } from '../model/network.ts';
+import type { LooseChange, Network, Opening, Pin, Section } from '../model/network.ts';
 import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import type { RopeLine } from './layRopes.ts';
-import { movePart } from './movePart.ts';
+import { addPlaces, movePart, placeAt } from './movePart.ts';
 import { distanceBetween, type Route } from './route.ts';
-import { createTightener } from './tighten.ts';
+import { createTightener, SPACING } from './tighten.ts';
 
 /** How the loose part of a rope lies. */
 export interface LooseRope {
@@ -13,6 +13,8 @@ export interface LooseRope {
   readonly crossings: readonly Crossing[];
   /** Sections of other ropes that this one holds open since it was tightened. */
   readonly openings?: readonly Opening[];
+  /** Stretches that tightening leaves alone, in order and apart from each other. */
+  readonly pins?: readonly Pin[];
 }
 
 /** Works out how the other ropes lie, with the pulls and openings of the given network. */
@@ -82,6 +84,7 @@ export function looseRope(network: Network, rope: string): LooseRope {
     route: { start, path: [...section.route, end] },
     crossings: section.crossings ?? [],
     openings: network.openings ?? [],
+    pins: section.pins ?? [],
   };
 }
 
@@ -98,6 +101,7 @@ export function withLooseRope(network: Network, rope: string, loose: LooseRope):
     slack: old.slack,
     route: loose.route.path.slice(0, -1),
     crossings: loose.crossings,
+    pins: loose.pins ?? [],
   };
   return {
     ...network,
@@ -127,18 +131,31 @@ export function renumber(crossings: readonly Crossing[], by: number): Crossing[]
 
 function carryOut(
   change: LooseChange,
-  { route, crossings, openings = [] }: LooseRope,
+  { route, crossings, openings = [], pins = [] }: LooseRope,
   rope: string,
   network: Network,
   part: ShapePart,
   settledRopes: SettledRopes,
 ): LooseRope {
+  if (change.kind === 'pin') {
+    // Pins hold whole places, so there have to be enough of them.
+    const { laid } = addPlaces(part, { route, crossings, openings, pins }, SPACING);
+    const from = placeAt(part, laid.route, change.from);
+    const to = placeAt(part, laid.route, change.to);
+    return { ...laid, pins: addPin(laid.pins, { from, to }) };
+  }
+  if (change.kind === 'unpin') {
+    const at = placeAt(part, route, change.at);
+    const removed = nearestPin(pins, at);
+    return { route, crossings, openings, pins: pins.filter((pin) => pin !== removed) };
+  }
   if (change.kind !== 'continue') {
     const then = { ...network, pulls: change.pulls, openings };
     const others = settledRopes(then).filter((line) => !line.along);
-    const input = { network: then, part, rope, route, crossings, others };
+    const input = { network: then, part, rope, route, crossings, pins, others };
     if (change.kind === 'move') return movePart(input, change.at, change.to, change.passing);
-    return createTightener(input).tightenTo(change.amount);
+    const { amount, fromEnd = false } = change;
+    return createTightener({ ...input, fromEnd }).tightenTo(amount);
   }
   let kept = 0;
   let passed = 0;
@@ -152,7 +169,30 @@ function carryOut(
     route: { start: route.start, path: [...route.path.slice(0, kept), ...change.path] },
     crossings: [...crossings.filter((c) => c.at < kept), ...renumber(change.crossings, kept)],
     openings: stillHeld(openings, kept),
+    pins: stillPinned(pins, kept),
   };
+}
+
+/** Adds a pin, joining it with those it touches. */
+function addPin(pins: readonly Pin[], pin: Pin): Pin[] {
+  const isApart = (other: Pin) => other.to < pin.from || other.from > pin.to;
+  const joined = [pin, ...pins.filter((other) => !isApart(other))];
+  const from = Math.min(...joined.map((p) => p.from));
+  const to = Math.max(...joined.map((p) => p.to));
+  return [...pins.filter(isApart), { from, to }].sort((a, b) => a.from - b.from);
+}
+
+/** The pin closest to a place along the path. */
+export function nearestPin(pins: readonly Pin[], place: number): Pin | undefined {
+  const away = ({ from, to }: Pin) => Math.max(from - place, place - to, 0);
+  return [...pins].sort((a, b) => away(a) - away(b))[0];
+}
+
+/** What is left of the pins when only the first places of a path are kept. */
+export function stillPinned(pins: readonly Pin[], kept: number): readonly Pin[] {
+  return pins
+    .filter((pin) => pin.from <= kept)
+    .map((pin) => (pin.to <= kept ? pin : { ...pin, to: kept }));
 }
 
 /** Sections still held when only the first places of a tightened path are kept. */

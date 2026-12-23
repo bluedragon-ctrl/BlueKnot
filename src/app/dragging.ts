@@ -3,11 +3,13 @@ import { ropeWidth } from '../model/tie.ts';
 import type { Highlight } from '../render/rope.ts';
 import type { ScreenPoint, View } from '../render/view.ts';
 import type { ShapePart } from '../shapes/shape.ts';
-import type { RopeLine } from '../solver/layRopes.ts';
+import { pointOfPlace, type RopeLine } from '../solver/layRopes.ts';
 import type { Drag, DragState, Grip, Tying } from './tying.ts';
 
 /** How far beside a rope it can still be taken, in pixels. */
 const TOLERANCE = { mouse: 8, pen: 12, touch: 22 } as const;
+/** The loose rope is only moved after the pointer went this far, in pixels. Less is a click. */
+const CLICK = { mouse: 4, pen: 6, touch: 10 } as const;
 /** Length of the loose end that can be taken, in centimetres. */
 const END_LENGTH = 6;
 /** Length that lights up on each side of a held part of a loose rope, in centimetres. */
@@ -24,6 +26,8 @@ export interface DraggingOptions {
   readonly isUnder: () => boolean;
   /** Whether a held part of the loose rope stops at ropes instead of passing them. */
   readonly isStopping: () => boolean;
+  /** Dragging along the loose rope pins it instead of moving it. */
+  readonly isPinning: () => boolean;
   /** Ropes cannot be taken now, so every drag rotates the view. */
   readonly isPaused: () => boolean;
   readonly onMessage: (message: DragMessage) => void;
@@ -34,6 +38,8 @@ interface Target {
   /** Place along the section, from 0 to 1. */
   readonly at: number;
   readonly point: Vec3;
+  /** Only on a loose rope: the place under the pointer, counted along its path. */
+  readonly place: number | undefined;
 }
 
 interface ActiveDrag {
@@ -43,6 +49,8 @@ interface ActiveDrag {
   pointer: ScreenPoint;
   /** From the pointer to the held place on screen, so taking a rope never moves it. */
   offset: ScreenPoint;
+  /** Where a click began. Missing once the rope is being dragged. */
+  pressed: ScreenPoint | undefined;
   /** The view is being rotated while the rope waits. */
   turning: boolean;
   spaceHeld: boolean;
@@ -58,7 +66,7 @@ export function connectDragging(
   view: View,
   tying: Tying,
   part: ShapePart,
-  { isMirrored, isUnder, isStopping, isPaused, onMessage }: DraggingOptions,
+  { isMirrored, isUnder, isStopping, isPinning, isPaused, onMessage }: DraggingOptions,
 ): void {
   const { element } = view;
   let active: ActiveDrag | undefined;
@@ -105,6 +113,7 @@ export function connectDragging(
       move(current);
     }
     current.turning = turning;
+    current.pressed = undefined;
     if (turning) onMessage({ kind: 'turning', hidden: false });
     else resume(current);
   };
@@ -118,8 +127,12 @@ export function connectDragging(
     }
     active = undefined;
     hovered = undefined;
-    if (keep) current.drag.finish();
+    const { pressed, target } = current;
+    if (keep && !pressed) current.drag.finish();
     else current.drag.cancel();
+    if (keep && pressed && target.place !== undefined) {
+      tying.togglePin(target.grip.rope, target.place, target.grip.kind === 'end');
+    }
     view.setHighlight(null);
     element.style.cursor = '';
     if (element.hasPointerCapture(current.pointerId)) {
@@ -131,7 +144,7 @@ export function connectDragging(
   const onDown = (event: PointerEvent) => {
     if (active || isPaused() || event.button !== 0 || event.target !== element) return;
     const pointer = position(event);
-    const target = pick(view, tying, pointer, event.pointerType);
+    const target = pick(view, tying, pointer, event.pointerType, isPinning());
     if (!target) return;
     // Keeps the camera from rotating with the same drag.
     event.stopPropagation();
@@ -145,6 +158,7 @@ export function connectDragging(
       pointerId: event.pointerId,
       pointer,
       offset: { x: at.x - pointer.x, y: at.y - pointer.y },
+      pressed: target.place === undefined ? undefined : pointer,
       turning: false,
       spaceHeld: false,
       shiftHeld: event.shiftKey,
@@ -176,19 +190,24 @@ export function connectDragging(
       view.turn(pointer.x - current.pointer.x, pointer.y - current.pointer.y);
     }
     current.pointer = pointer;
+    if (current.pressed) {
+      const { x, y } = current.pressed;
+      const least = event.pointerType in CLICK ? CLICK[event.pointerType as 'mouse'] : CLICK.mouse;
+      if (Math.hypot(pointer.x - x, pointer.y - y) >= least) current.pressed = undefined;
+    }
     current.shiftHeld = event.shiftKey;
     schedule(current);
   };
 
   const schedule = (current: ActiveDrag) => {
     // Several moves can arrive between two frames. Only the last one matters.
-    if (!current.turning && !current.hidden && !current.frame) {
+    if (!current.turning && !current.hidden && !current.frame && !current.pressed) {
       current.frame = requestAnimationFrame(() => move(current));
     }
   };
 
   const hover = (pointer: ScreenPoint, pointerType: string) => {
-    const target = isPaused() ? undefined : pick(view, tying, pointer, pointerType);
+    const target = isPaused() ? undefined : pick(view, tying, pointer, pointerType, isPinning());
     const key = target && JSON.stringify(target.grip);
     if (key === hovered) return;
     hovered = key;
@@ -242,6 +261,7 @@ interface GripLine {
 
 /** A held part of a loose rope gets another number as the rope gets longer. */
 function gripNow(grip: Grip, state?: DragState): Grip {
+  if (grip.kind === 'pin' && state?.pin) return { ...grip, place: state.pin.place };
   return grip.kind === 'part' && state?.part ? { ...grip, place: state.part.place } : grip;
 }
 
@@ -275,6 +295,7 @@ function pick(
   tying: Tying,
   pointer: ScreenPoint,
   pointerType: string,
+  pinning: boolean,
 ): Target | undefined {
   const tolerance = pointerType in TOLERANCE ? TOLERANCE[pointerType as 'mouse'] : TOLERANCE.mouse;
   const { eye } = view.sightLine(pointer);
@@ -310,7 +331,8 @@ function pick(
       const held = grip.kind === 'end' ? last : i;
       const place = line.along?.[i] ?? 0;
       pass = {
-        grip: grip.kind === 'part' ? { ...grip, place } : grip,
+        grip: grip.kind === 'part' ? { ...grip, kind: pinning ? 'pin' : 'part', place } : grip,
+        place: line.along && place,
         at: along,
         point: pointAt(line, held),
         distance,
@@ -340,19 +362,26 @@ function highlightOf(tying: Tying, held: Grip, state?: DragState): Highlight | n
   const { first, last } = found ?? { first: 0, last: 0 };
   const taut = state?.taut ?? false;
   const under = state?.wrap?.under ?? state?.part?.meeting === 'under';
-  return found && { rope: grip.rope, first, last, taut, under };
+  if (found && state?.pin) {
+    const [from, to] = [state.pin.from, state.pin.to].map((p) => pointOfPlace(found.line, p));
+    // At least one piece, so that there is something to see from the start.
+    const end = Math.max(to as number, (from as number) + 1);
+    return { rope: grip.rope, first: from as number, last: end, taut, under, pin: true };
+  }
+  return found && { rope: grip.rope, first, last, taut, under, pin: held.kind === 'pin' };
 }
 
 function locate(tying: Tying, grip: Grip, at: number): Vec3 {
   const found = findGrip(tying, grip);
   if (!found) throw new Error(`Rope "${grip.rope}" is no longer there`);
   const { line, first, last } = found;
-  if (grip.kind === 'part') return pointAt(line, pointOfPlace(line, grip.place));
+  if (grip.kind === 'part' || grip.kind === 'pin')
+    return pointAt(line, pointOfPlace(line, grip.place));
   return pointAt(line, grip.kind === 'end' ? last : first + Math.round((last - first) * at));
 }
 
 function findGrip(tying: Tying, grip: Grip) {
-  if (grip.kind === 'part') {
+  if (grip.kind === 'part' || grip.kind === 'pin') {
     const line = tying.scene.lines.find((l) => l.rope === grip.rope);
     if (!line) return null;
     const spacing = Math.min(1, tying.scene.network.ropes.get(grip.rope)?.thickness ?? 1);
@@ -364,14 +393,6 @@ function findGrip(tying: Tying, grip: Grip) {
   }
   const key = JSON.stringify(grip);
   return gripLines(tying).find((entry) => JSON.stringify(entry.grip) === key) ?? null;
-}
-
-/** The point nearest to a place along the path of a loose rope. */
-function pointOfPlace({ along, points }: RopeLine, place: number): number {
-  const next = along?.findIndex((at) => at >= place) ?? 0;
-  if (!along || next <= 0) return next < 0 ? points.length / 3 - 1 : 0;
-  const [before, after] = [along[next - 1] as number, along[next] as number];
-  return place - before < after - place ? next - 1 : next;
 }
 
 function pointAt({ points }: RopeLine, index: number): Vec3 {

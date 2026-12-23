@@ -15,6 +15,7 @@ const versionLabel = document.querySelector<HTMLElement>('#version');
 const mirror = document.querySelector<HTMLInputElement>('#mirror');
 const under = document.querySelector<HTMLInputElement>('#under');
 const stop = document.querySelector<HTMLInputElement>('#stop');
+const pin = document.querySelector<HTMLInputElement>('#pin');
 const singleBlue = document.querySelector<HTMLInputElement>('#single-blue');
 const singleRed = document.querySelector<HTMLInputElement>('#single-red');
 const tighten = document.querySelector<HTMLButtonElement>('#tighten');
@@ -26,6 +27,7 @@ if (
   !mirror ||
   !under ||
   !stop ||
+  !pin ||
   !singleBlue ||
   !singleRed ||
   !tighten ||
@@ -49,14 +51,14 @@ const PASSING = {
 /** Says what to do now. Shown together with the graphics system in use. */
 function describeDrag(message: DragMessage): string {
   if (message.kind === 'idle') {
-    return 'Drag the yellow end to wrap, any other place on a rope to pull, or elsewhere to rotate';
+    return 'Drag the yellow end to wrap, any other place on a rope to pull, or elsewhere to rotate. Click the red rope to pin it';
   }
   if (message.kind === 'turning') {
     return message.hidden
       ? 'The held rope is out of sight. Hold Space again and turn it back into view'
       : 'Move to rotate the view, release Space to continue';
   }
-  const { taut, settled, wrap, part } = message.state;
+  const { taut, settled, wrap, part, pin } = message.state;
   const parts = [
     wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
     wrap?.blocked && 'No room under a knot, going over',
@@ -66,6 +68,7 @@ function describeDrag(message: DragMessage): string {
     part?.blocked && 'No room under a knot, going over',
     part && !part.blocked && !part.stopped && PASSING[part.meeting],
     part?.stopped && 'Something is in the way',
+    pin && `Pinning ${Math.round(pin.length)} cm`,
     taut && 'Taut: no more rope',
     !settled && 'The ropes did not come to rest',
     'Hold Space to rotate, Esc to cancel',
@@ -114,6 +117,7 @@ try {
     isMirrored: () => mirror.checked,
     isUnder: () => under.checked,
     isStopping: () => stop.checked,
+    isPinning: () => pin.checked,
     isPaused: () => reporting.isOpen,
     onMessage: showMessage,
   });
@@ -124,11 +128,12 @@ try {
   mirror.disabled = false;
   under.disabled = false;
   stop.disabled = false;
+  pin.disabled = false;
   window.addEventListener('keydown', (event) => {
     if (reporting.isOpen) return;
-    if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey) {
-      mirror.checked = !mirror.checked;
-    }
+    if (event.repeat || event.ctrlKey || event.metaKey) return;
+    if (event.code === 'KeyM') mirror.checked = !mirror.checked;
+    if (event.code === 'KeyP') pin.checked = !pin.checked;
   });
   const chooseStrands = () => {
     tying.setStrands({ fixed: singleBlue.checked ? 1 : 2, loose: singleRed.checked ? 1 : 2 });

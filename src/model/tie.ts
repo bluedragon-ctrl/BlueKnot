@@ -27,7 +27,8 @@ export interface RopeSpec {
   readonly length: number;
 }
 
-export type Step = PlaceStep | KnotStep | PullStep | WrapStep | TightenStep | MoveStep;
+export type Step =
+  PlaceStep | KnotStep | PullStep | WrapStep | TightenStep | MoveStep | PinStep | UnpinStep;
 
 /** Lays a rope on the object, held at both ends. */
 export interface PlaceStep {
@@ -115,6 +116,29 @@ export interface MoveStep {
   readonly to: SurfacePosition;
   /** Ropes the held place may pass on its way. It stops at all others that it does not cross. */
   readonly passing?: readonly Passing[];
+}
+
+/**
+ * Pins a stretch of the loose part of a rope to the surface, so that tightening leaves it there.
+ * Moving it by hand takes the pin along. Overlapping pins become one.
+ */
+export interface PinStep {
+  readonly id: string;
+  readonly do: 'pin';
+  readonly rope: string;
+  /** Centimetres of the loose part, as it lies then, before the stretch. */
+  readonly from: number;
+  /** The same for its end. Equal to `from` for a single place. */
+  readonly to: number;
+}
+
+/** Removes the pin nearest to a place. */
+export interface UnpinStep {
+  readonly id: string;
+  readonly do: 'unpin';
+  readonly rope: string;
+  /** Centimetres of the loose part, as it lies then, before the place. */
+  readonly at: number;
 }
 
 /** A place where a held part of a rope passes another rope, or another part of its own. */

@@ -1,5 +1,5 @@
 import type { Vec3 } from '../model/geometry.ts';
-import type { Network, Opening } from '../model/network.ts';
+import type { Network, Opening, Pin } from '../model/network.ts';
 import { type Crossing, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
@@ -91,6 +91,8 @@ export interface Tightened {
   readonly openings: readonly Opening[];
   /** Whether such a section still has rope to spare. */
   readonly canGive: boolean;
+  /** The pins it was given, counted along the new route. */
+  readonly pins: readonly Pin[];
 }
 
 export interface Tightener {
@@ -116,6 +118,10 @@ export interface TightenInput {
   readonly crossings: readonly Crossing[];
   /** Ropes that were there before. Only sections that the rope is hooked on give way. */
   readonly others: readonly RopeLine[];
+  /** Stretches that stay where they are when tightening, from one whole place to another. */
+  readonly pins?: readonly Pin[];
+  /** Pulled at its end, so everything before the last pin stays too. */
+  readonly fromEnd?: boolean;
   /** Uses the places of the route as rope points, so that rope that does not move stays exactly. */
   readonly keepPlaces?: boolean;
 }
@@ -172,15 +178,18 @@ interface Place {
  * Other ropes stay still, except where this one is hooked on a section with slack. That section
  * gives way until it is taut, and pushes its neighbours aside.
  *
+ * Pinned rope stays exactly where it is, and so holds what it is wrapped around.
+ *
  * The result after taking out a given amount does not depend on how the work was divided.
  */
 export function createTightener(input: TightenInput): Tightener {
   const { network, part } = input;
   const spec = network.ropes.get(input.rope) as RopeSpec;
-  const { points, along } = (input.keepPlaces ? placesAsPoints : resample)(
+  const { points, along, pins } = (input.keepPlaces ? placesAsPoints : resample)(
     input.route,
     part,
     spec.thickness / 2,
+    input.pins ?? [],
   );
   const count = points.length / 3;
   const last = count - 1;
@@ -237,6 +246,12 @@ export function createTightener(input: TightenInput): Tightener {
   const before = new Float64Array(points.length);
   const frozen = new Uint8Array(count);
   frozen[0] = frozen[last] = 1;
+  // A hand moves pinned rope as well, and takes the pins along.
+  const holding = input.keepPlaces ? [] : pins;
+  for (const { from, to } of holding) frozen.fill(1, from, to + 1);
+  /** A pull at the end reaches no further than this point. */
+  const lastPinned = holding.at(-1)?.to ?? 0;
+  if (input.fromEnd) frozen.fill(1, 0, lastPinned + 1);
   /** While dragging: how much each point follows the held one, from 0 to 1. */
   let follows: Float64Array | undefined;
   let maxPush = MAX_PUSH;
@@ -453,7 +468,7 @@ export function createTightener(input: TightenInput): Tightener {
             continue;
           }
           const push = Math.min(missing, maxPush) * side;
-          if (follows) {
+          if (follows || (strand.own && holding.length > 0)) {
             // Only one of the two may be able to move, and has to go all the way then.
             const mine = isStill(i) ? 0 : 1;
             const theirs = strand.own && !(isStill(now.piece) && isStill(now.piece + 1)) ? 1 : 0;
@@ -782,7 +797,7 @@ export function createTightener(input: TightenInput): Tightener {
   const canGive = () =>
     giving.canGive(
       findTurns(meets)
-        .filter((turn) => isHook(turn) && !turn.first.strand.own)
+        .filter((turn) => isHook(turn) && !turn.first.strand.own && turn.first.at > lastPinned)
         .map(({ first }) => ({ points: first.strand.points, at: first.with })),
     );
   const holdHooks = (hooks: readonly Turn[]) => {
@@ -1089,7 +1104,8 @@ export function createTightener(input: TightenInput): Tightener {
       return;
     }
     refreshNear();
-    if (total < best.length) best = snapshot();
+    // Smaller gains could not be told apart when repeating the step.
+    if (total < best.length - 2 * ROUNDING) best = snapshot();
     if (round - checkedAt >= TIGHT_ROUNDS) {
       tight = checkedLength - best.length < TIGHT_GAIN;
       checkedAt = round;
@@ -1121,7 +1137,7 @@ export function createTightener(input: TightenInput): Tightener {
     isTouching: () =>
       findTurns(meets).some((turn) => {
         const { strand } = turn.first;
-        if (!isHook(turn) || strand.own) return false;
+        if (!isHook(turn) || strand.own || turn.first.at <= lastPinned) return false;
         const furthest = reachAround(turn);
         return furthest !== undefined && furthest.away < strand.reach * TOUCHING;
       }),
@@ -1134,6 +1150,7 @@ export function createTightener(input: TightenInput): Tightener {
         tight,
         openings: best.openings,
         canGive: best.canGive,
+        pins,
       };
     },
   };
@@ -1176,7 +1193,7 @@ export function canPull(input: TightenInput): boolean {
  * when the sections it is hooked on are taut. From then on, more rope is laid instead.
  */
 export function pullEnd(input: TightenInput, added: number): Tightened {
-  const tightener = createTightener(input);
+  const tightener = createTightener({ ...input, fromEnd: true });
   let result = tightener.tightenTo(0);
   for (let round = 0; round < PULL_ROUNDS; round++) {
     if (result.tight || !result.canGive || result.amount >= added) break;
@@ -1186,7 +1203,12 @@ export function pullEnd(input: TightenInput, added: number): Tightened {
 }
 
 /** One point for each place of a route. */
-function placesAsPoints({ start, path }: Route, part: ShapePart, lift: number) {
+function placesAsPoints(
+  { start, path }: Route,
+  part: ShapePart,
+  lift: number,
+  pins: readonly Pin[],
+) {
   const places = [start, ...path];
   const points = new Float64Array(places.length * 3);
   places.forEach((place, i) => {
@@ -1196,34 +1218,65 @@ function placesAsPoints({ start, path }: Route, part: ShapePart, lift: number) {
     points[i * 3 + 1] = surface.y + normal.y * lift;
     points[i * 3 + 2] = surface.z + normal.z * lift;
   });
-  return { points, along: Float64Array.from(places, (_, i) => i) };
+  return { points, along: Float64Array.from(places, (_, i) => i), pins };
 }
 
-/** Spreads points evenly along a route. `along` gives each point's place on the old path. */
-function resample({ start, path }: Route, part: ShapePart, lift: number) {
+/**
+ * Spreads points evenly along a route. Pinned places all become points themselves, so that pinned
+ * rope stays exactly the same. `along` gives each point's place on the old path.
+ */
+function resample(
+  { start, path }: Route,
+  part: ShapePart,
+  lift: number,
+  pins: readonly Pin[],
+): { points: Float64Array; along: Float64Array; pins: readonly Pin[] } {
   const stops = [start, ...path];
   const lengths = stops.slice(1).map((stop, i) => distanceBetween(part, stops[i] ?? start, stop));
-  const total = lengths.reduce((sum, size) => sum + size, 0);
-  const pieces = Math.max(1, Math.round(total / SPACING));
-  const points = new Float64Array((pieces + 1) * 3);
-  const along = new Float64Array(pieces + 1);
-  let stop = 0;
-  let passed = 0;
-  for (let i = 0; i <= pieces; i++) {
-    const at = (total * i) / pieces;
-    while (stop < lengths.length - 1 && passed + (lengths[stop] as number) < at) {
-      passed += lengths[stop++] as number;
-    }
-    const size = lengths[stop] as number;
-    const t = size > 0 ? Math.min((at - passed) / size, 1) : 0;
+  const points: number[] = [];
+  const along: number[] = [];
+  const add = (stop: number, t: number) => {
     const surface = part.toPoint(between(stops[stop] ?? start, stops[stop + 1] ?? start, t));
     const normal = part.normal(surface);
-    points[i * 3] = surface.x + normal.x * lift;
-    points[i * 3 + 1] = surface.y + normal.y * lift;
-    points[i * 3 + 2] = surface.z + normal.z * lift;
-    along[i] = stop + t;
+    points.push(
+      surface.x + normal.x * lift,
+      surface.y + normal.y * lift,
+      surface.z + normal.z * lift,
+    );
+    along.push(stop + t);
+  };
+  /** Adds points after the place `from`, up to and including `to`. */
+  const spread = (from: number, to: number) => {
+    const total = lengths.slice(from, to).reduce((sum, size) => sum + size, 0);
+    const pieces = Math.max(1, Math.round(total / SPACING));
+    let stop = from;
+    let passed = 0;
+    for (let i = 1; i <= pieces; i++) {
+      if (i === pieces && to < path.length) {
+        add(to, 0);
+        continue;
+      }
+      const at = (total * i) / pieces;
+      while (stop < to - 1 && passed + (lengths[stop] as number) < at) {
+        passed += lengths[stop++] as number;
+      }
+      const size = lengths[stop] as number;
+      add(stop, size > 0 ? Math.min((at - passed) / size, 1) : 0);
+    }
+  };
+
+  add(0, 0);
+  let done = 0;
+  const pinned: Pin[] = [];
+  for (const { from, to } of pins) {
+    if (from > done) spread(done, from);
+    const first = along.length - 1;
+    for (let stop = from + 1; stop <= to; stop++) add(stop, 0);
+    pinned.push({ from: first, to: along.length - 1 });
+    done = to;
   }
-  return { points, along };
+  if (done < path.length) spread(done, path.length);
+  return { points: Float64Array.from(points), along: Float64Array.from(along), pins: pinned };
 }
 
 function shiftBetween(a: Omit<Meet, 'under'>, b: Omit<Meet, 'under'>): number {

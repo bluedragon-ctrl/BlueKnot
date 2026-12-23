@@ -219,6 +219,65 @@ test('tightens the loose rope while the button is held', async ({ page }, testIn
   expect(errors).toEqual([]);
 });
 
+test('pins the loose rope, so that it stays when tightened', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  // A loop to the right, which tightening would pull straight.
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  for (const [x, y] of [
+    [585, 230],
+    [585, 330],
+    [546, 420],
+  ] as const) {
+    await page.mouse.move(x, y, { steps: 8 });
+  }
+  await page.mouse.up();
+  await page.mouse.move(850, 200);
+  await expect(status).toContainText('Click the red rope to pin it');
+
+  /** Whether there is a pin here. The rope is much darker. */
+  const isPin = async () => {
+    const row = await coloursAt(page, 577, 277, 20);
+    return row.filter((c) => c.length > 0 && c.slice(0, 3).every((v) => v > 170)).length > 3;
+  };
+  await expect.poll(isPin, { timeout: 30_000 }).toBe(false);
+  await page.mouse.click(585, 280);
+  await page.mouse.move(850, 200);
+  await expect.poll(isPin, { timeout: 30_000 }).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('pinned.png') });
+
+  const button = page.getByRole('button', { name: 'Tighten' });
+  const tighten = async () => {
+    await button.hover();
+    await page.mouse.down();
+    await expect(status).toContainText('Tight: nothing more to take out', { timeout: 120_000 });
+    await page.mouse.up();
+    await page.mouse.move(850, 200);
+  };
+  await tighten();
+  expect(await isPin()).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('pinned-tight.png') });
+
+  // Another click removes it, and the rope goes straight.
+  await page.mouse.click(585, 280);
+  await page.mouse.move(850, 200);
+  await expect.poll(isPin, { timeout: 30_000 }).toBe(false);
+
+  // With the switch, dragging along the rope pins that stretch.
+  await page.keyboard.press('p');
+  await expect(page.getByLabel('Pin rope')).toBeChecked();
+  await page.mouse.move(585, 280);
+  await page.mouse.down();
+  await page.mouse.move(572, 215, { steps: 6 });
+  await expect(status).toContainText(/Pinning [1-9]\d* cm/);
+  await page.mouse.up();
+  await page.mouse.move(850, 200);
+  await expect.poll(isPin, { timeout: 30_000 }).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('pinned-stretch.png') });
+  expect(errors).toEqual([]);
+});
+
 test('a hooked rope pulls the blue ropes open when tightened', async ({ page }, testInfo) => {
   const errors = await open(page, testInfo.project.metadata);
   const status = page.locator('#status');
