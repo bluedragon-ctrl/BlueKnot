@@ -6,9 +6,14 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.12.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** takes the slack out of it, except where it is pinned. A click on the red rope pins that place, and with "Pin rope" on, dragging along it pins a stretch. Hooked around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.12.1. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** takes the slack out of it, except where it is pinned. A click on the red rope pins that place, and with "Pin rope" on, dragging along it pins a stretch. Hooked around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
 
 **Report problem** (or R) saves what is on screen as a file, with everything done since the last reset. `npm run report` replays it and says where ropes cut into each other or lie in the wrong order. See `ARCHITECTURE.md`, section 9.
+
+**Waiting for the user's review of ropes beside knots (0.12.1).** To try:
+
+- With 10 mm rope, bring the red rope down on the right. Pass it with Shift at a slant under both blue ropes, between the upper two knots, and hold Tighten. The blue ropes rise by one strand where the red one passes. Before, they shot up beside the knot.
+- Pass over a knot while holding Shift, and report it. The replay no longer calls that a wrong order.
 
 **Waiting for the user's review of pinning the red rope (0.12.0).** To try:
 
@@ -50,6 +55,8 @@ Version 0.12.0. Two ropes with three knots lie on a cylinder. Sections between k
 
 Known weak points:
 
+- A blue section taken close to a knot can be pulled past that knot, and then goes right through the next section. Blue ropes only stop at neighbours between the same two knots.
+- With 4 mm rope, a red rope tightened under the blue ones against a knot still cuts about 1 mm into them there. It can also touch the corner of the knot.
 - Pushing red rope towards its nearby end curls it up, because the end does not move. Moving back along straight rope picks it up instead, but not where another rope crosses it.
 - Pinning a single place inside a knot can leave a pinched bend right beside the pin when tightened. With 4 places tried in each of three knots, at four thicknesses, this happened in 4 of 48 cases with doubled ropes and 13 of 48 with single ones. More rounds of rounding, or a longer pin, only moved the pinch.
 - Tightening a pinned knot around the blue ropes can add a pair of crossings of the red rope with itself that mean nothing. This happened in 5 of 512 cases. None lost a crossing.
@@ -99,6 +106,14 @@ Found in a review of the rope code. Not planned into a version yet.
    - Measured with `inspectRopes`: tight overhand knots cut 84 to 100% of a strand into themselves at 4, 10 and 16 mm. In the one around the blue ropes, one crossing is even drawn in the wrong order.
    - With single ropes it is about the same: 66 to 97% in overhand knots. A hitch of a doubled red rope around single blue ropes also does it, at 10 and 16 mm.
    - Asking for more room between crossings does not help. Tried with up to 2.5 times as much, before bends were limited.
+
+2. **Blue sections pass through each other around a knot** (`findNeighbours` in `sections.ts`). To see it: with 6 mm rope, take the left rope just above the middle knot and pull it down past the knot. Up to 99% of a strand overlapped in tests, at 4 to 10 mm.
+   - [ ] Stop a pulled section at the knots at its ends, and at the sections beyond them.
+3. **A choice of under ends too early on a shallow crossing** (`SAME_CROSSING` in `stackRopes.ts`). It counts for 10 places along the path. A doubled 16 mm rope crossing under itself at about 20 degrees lies over again further along, and cuts in by 70%.
+   - [ ] Follow each contact from its crossing instead. Only removing the limit was tried, and caused other overlaps.
+4. **A long diagonal drag of a part of the red rope starts in the wrong direction** (`drag` in `tighten.ts`). It goes straight through the object instead of around it: at 61 degrees instead of 23, for 38 cm around and 16 cm up. Not tested: whether it then crosses ropes that the mouse never passed.
+   - [ ] Take the direction along the surface.
+5. **Moving a part uses angle functions between solver rounds** (`movePart.ts`), against the rules for the code. Tried with simulated rounding differences, 48 cases stayed the same, so this is not urgent.
 
 ## After that
 
@@ -158,6 +173,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.12.1: a red rope tightened under the blue ropes against a knot no longer makes them shoot up beside it. Problem reports no longer call it wrong when a rope goes over a knot because nothing fits underneath
 - 0.12.0: places and stretches of the red rope can be pinned, so that Tighten leaves them alone
 - 0.11.0: the blue ropes and the red one can be single or doubled. A loop pulled back from under a rope no longer stays hooked. Ropes no longer sink a little into those they cross
 - 0.10.0: a moved part of the red rope passes over other ropes, or under them with Shift. Loops pulled through a loop hold when tightened, as in a slipped knot. Moving back along the rope picks it up

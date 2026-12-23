@@ -178,7 +178,7 @@ Current limits:
 - Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
 - A loop of the rope pulled through another loop of it, over one side and under the other, could slide out again. Real rope holds it by friction. So these crossings are kept, and the end of the loop stays where it is while the knot closes around it. This is what makes a slipped knot. Pulled out by hand, the loop no longer holds.
 - Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
-- Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too.
+- Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too. Rope on its way under the ropes of a knot stays beside that knot, unless it also goes over them close by. Then it can lie on the knot.
 - If a crossing would still get lost, the rope there goes back and stays fixed for the rest of that press. This makes it less tight, but never unties it.
 - No strand bends to a radius smaller than its thickness (`src/solver/bend.ts`). For the centre line of a doubled rope this is one and a half times the thickness. Beyond that, the inner strand would fold back on itself.
 - Loops of a rope narrower than 8 mm get no smaller than those of a rope of that width. Rope points are 0.75 cm apart, and crossings in smaller loops would get lost. Pushing crowds rope points together, so they are spread evenly again in every round.
@@ -216,7 +216,7 @@ Dragging the end of a rope that lies snugly in such a hook pulls the section too
 
 `src/solver/looseRopes.ts` runs these steps in order and returns the resulting route, so laying, stacking and dragging do not need to know about tightening.
 
-**Stacking** raises a rope gently where it passes over another, except where a third rope holds it down. Where a rope crosses a strand between two of its points, both are raised in full, so the piece between them does not sink in. In a tight knot, ropes can lie on each other in a circle. No height is right then, so each rope is limited to the height of everything directly below it. Ropes then cut into each other, in tight hand-tied knots so deeply that they almost coincide. See the backlog.
+**Stacking** raises a rope gently where it passes over another, except where a third rope holds it down. Where a rope crosses a strand between two of its points, both are raised in full, so the piece between them does not sink in. A rope that passes under another right beside a knot only leans on the knot's edge, and is not lifted onto it. In a tight knot, ropes can lie on each other in a circle. No height is right then, so each rope is limited to the height of everything directly below it. Ropes then cut into each other, in tight hand-tied knots so deeply that they almost coincide. See the backlog.
 
 If settling reaches the step limit, the result says `settled: false` and the UI shows it.
 
@@ -343,7 +343,7 @@ Nothing is sent anywhere. The file goes to the user's downloads.
 
 A report belongs to the version that made it, so it does not fix the tie format. To replay an old one, check out that version. A solver bug found this way becomes a test with the steps from the report.
 
-`solver/inspect.ts` does the measuring, on the same strand lines that are drawn.
+`solver/inspect.ts` does the measuring, on the same strand lines that are drawn. Where a rope should go under but a knot is in the way, it goes over on purpose, so that does not count as a wrong order.
 
 ## 10. Testing
 
@@ -352,6 +352,7 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Shapes | Distances, normals, converting surface positions both ways |
 | Knots | Every knot around two to four strands, at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
+| Beside knots | A rope tightened under blue ropes against a knot lifts them by one strand only. Going over a knot is not reported as wrong |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
 | Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
 | Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |

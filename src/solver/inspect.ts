@@ -6,7 +6,7 @@ import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
 import { crossingPieces, mix } from './crossings.ts';
 import type { RopeLine } from './layRopes.ts';
-import { isUnder, knotSize, sameStretch } from './stackRopes.ts';
+import { isUnder, knotSize, laidCrossings, sameStretch } from './stackRopes.ts';
 import { strandLines } from './strands.ts';
 
 /** Two strands that cut into each other. */
@@ -134,13 +134,14 @@ function findWrongOrder(
     const { along } = line;
     if (!along) return [];
     const spec = network.ropes.get(line.rope) as RopeSpec;
-    const crossings = network.sections.find((s) => s.rope === line.rope && s.route)?.crossings;
+    // Where a knot is in the way, the rope goes over on purpose.
+    const crossings = laidCrossings(line, network, part);
     return crossingPieces(line, lines, part, spec).flatMap((hit) => {
       const { other, index, mine, piece, theirs } = hit;
       const point = pointOn(line, index, mine);
       const height = part.distance(point) - part.distance(pointOn(other, piece, theirs));
       const before = other === line ? mix(along, piece, theirs) : undefined;
-      const under = isUnder(crossings ?? [], other.rope, mix(along, index, mine), before);
+      const under = isUnder(crossings, other.rope, mix(along, index, mine), before);
       if (under ? height < 0 : height > 0) return [];
       return [{ rope: line.rope, other: other.rope, under, point, at: part.toSurface(point) }];
     });
