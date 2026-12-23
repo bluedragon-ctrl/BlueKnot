@@ -65,7 +65,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     { name: 'a turn', places: WRAP, share: 0.45, du: 0, dv: -0.08 },
     { name: 'a hook', places: HOOK, share: 0.45, du: -0.1, dv: 0 },
     { name: 'an overhand knot', places: OVERHAND, share: 0.6, du: -0.12, dv: 0.12 },
-    { name: 'a knot around the blue ropes', places: AROUND_BLUE, share: 0.4, du: 0, dv: 0.12 },
+    { name: 'a loop around the blue ropes', places: AROUND_BLUE, share: 0.4, du: 0, dv: 0.12 },
   ])('keeps the crossings of $name, on release and replay too', ({ places, share, du, dv }) => {
     for (const tight of [false, true]) {
       const tying = make(places);

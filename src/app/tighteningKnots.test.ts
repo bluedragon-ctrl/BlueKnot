@@ -22,7 +22,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
   it.each([
     ['hitch', HITCH],
     ['overhand knot', OVERHAND],
-    ['overhand knot around the blue ropes', AROUND_BLUE],
+    ['loop around the blue ropes', AROUND_BLUE],
   ])('never unties a %s', (_name, places) => {
     const tying = make(places);
     const before = crossings(tying).sort();
