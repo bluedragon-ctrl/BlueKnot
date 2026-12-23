@@ -26,8 +26,9 @@ Needs Node 26. Run `npm install` once first.
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Start the app locally |
-| `npm test` | Shape, model and solver tests, no browser |
-| `npm run test:browser` | Browser tests in the installed Chrome, with WebGPU and WebGL 2 |
+| `npm run test:quick` | Tests without a browser, with doubled ropes only, about two minutes |
+| `npm test` | All tests without a browser, with every mix of single and doubled ropes |
+| `npm run test:browser` | Browser tests in the installed Chrome: all with WebGPU, the drawing ones also with WebGL 2 |
 | `npm run check` | Type check, lint and format check |
 | `npm run format` | Fix formatting |
 | `npm run report` | Replay the newest problem report in Downloads, or `-- <file>` |
@@ -35,7 +36,7 @@ Needs Node 26. Run `npm install` once first.
 | `npm run ropes3d` | The same with ropes as strands in 3D, about three minutes. See `docs/ROPES3D.md` |
 | `npm run build` | Production build |
 
-Before each commit, run `npm run check` and `npm test`.
+Before each commit, run `npm run check` and `npm run test:quick`. GitHub runs all the tests; run `npm test` first when a change concerns rope widths or single ropes.
 
 ## Rules for the code
 

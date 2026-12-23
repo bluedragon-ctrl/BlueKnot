@@ -12,6 +12,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:quick": "vitest run --project core --project doubled",
     "test:browser": "playwright test",
     "report": "node tools/report.ts",
     "knots": "node tools/knots.ts",

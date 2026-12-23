@@ -226,6 +226,8 @@ T tightens, 3 switches ropes in 3D, M mirrors pulls, O stops at ropes, P pins, H
 ## Good to know
 
 - Run all at once on the development computer, one or two WebGPU browser tests can run out of time, different ones each time. All pass with `npm run test:browser -- --workers=3`. It was the same before 0.13.1. GitHub runs them one by one.
+- The longest test files set how long testing takes: the 3D tightening and classical knot ones. Splitting them into more files should shorten it. Not measured.
+- Most tests of tightening use the older way, with "Ropes in 3D" off, while the app starts with it on. The older classical knot tests repeat the 3D ones, about a fifth of all test computing. Decide with the question of when to remove the older way.
 - GitHub's test machines have no graphics card. WebGPU tests run on Windows and WebGL 2 tests on Linux, because only those combinations work there.
 - If the local app stays empty after a change to `vite.config.ts`, restart the dev server.
 

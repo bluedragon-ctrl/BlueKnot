@@ -386,9 +386,11 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Repeatability | Same steps twice give identical numbers; undo equals replay |
 | Release jump | Difference between the dragged and the settled result stays small |
 | Reports | A saved report replays to the same ropes, in Node as in the browser. Overlaps and wrong order are found |
-| Browser | App starts, the scene draws, one full drag works, tightening in 3D and switching work, with WebGPU and with WebGL 2 |
+| Browser | With WebGPU: drawing, dragging, tightening, pinning, shortcuts and reports. With WebGL 2 only what depends on drawing: the scene, tightening in 3D and reports |
 
-Everything tied by hand is tested with doubled ropes, single ropes and both mixtures. Each of these is a separate part, and GitHub runs them side by side. `npm test -- --project single` runs one of them, and `core` is everything else.
+Everything tied by hand is tested with doubled ropes, single ropes and both mixtures. Each of these is a separate part, and GitHub runs them side by side. `npm test -- --project single` runs one of them, and `core` is everything else. `npm run test:quick`, run before each commit, is `core` and doubled ropes only.
+
+Browser tests run one at a time, so GitHub splits the WebGPU ones over two machines. A test of how ropes behave belongs in Vitest where possible; a new browser test goes in `drag.spec.ts`, unless what it checks could differ between the two ways of drawing.
 
 Whether a knot is still the same is worked out in `app/knotIdentity.ts` with a value from knot theory, which does not depend on how the ropes lie. `app/strandIdentity.ts` does the same for strands in space, only from where they are. `npm run knots` measures the classical knots more closely and takes pictures. The results are in `KNOTS.md`.
 
