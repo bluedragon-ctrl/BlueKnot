@@ -14,9 +14,10 @@ const status = document.querySelector<HTMLElement>('#status');
 const versionLabel = document.querySelector<HTMLElement>('#version');
 const mirror = document.querySelector<HTMLInputElement>('#mirror');
 const under = document.querySelector<HTMLInputElement>('#under');
+const stop = document.querySelector<HTMLInputElement>('#stop');
 const tighten = document.querySelector<HTMLButtonElement>('#tighten');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
-if (!container || !status || !versionLabel || !mirror || !under || !tighten || !reset) {
+if (!container || !status || !versionLabel || !mirror || !under || !stop || !tighten || !reset) {
   throw new Error('index.html is missing one of its elements');
 }
 
@@ -25,6 +26,12 @@ versionLabel.textContent = `v${version} · ${__BUILD__}`;
 
 // Add ?renderer=webgl to the address to test the fallback.
 const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'webgl';
+
+const PASSING = {
+  over: 'Going over, hold Shift for under',
+  under: 'Going under',
+  stop: 'Stopping at ropes',
+} as const;
 
 /** Says what to do now. Shown together with the graphics system in use. */
 function describeDrag(message: DragMessage): string {
@@ -43,6 +50,8 @@ function describeDrag(message: DragMessage): string {
     wrap && !wrap.blocked && (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
     wrap?.pulling && 'Pulling the blue rope',
     part && `${Math.round(part.left)} cm of rope left`,
+    part?.blocked && 'No room under a knot, going over',
+    part && !part.blocked && !part.stopped && PASSING[part.meeting],
     part?.stopped && 'Something is in the way',
     taut && 'Taut: no more rope',
     !settled && 'The ropes did not come to rest',
@@ -91,6 +100,7 @@ try {
   connectDragging(created, tying, cylinder, {
     isMirrored: () => mirror.checked,
     isUnder: () => under.checked,
+    isStopping: () => stop.checked,
     isPaused: () => reporting.isOpen,
     onMessage: showMessage,
   });
@@ -100,6 +110,7 @@ try {
   tighten.disabled = false;
   mirror.disabled = false;
   under.disabled = false;
+  stop.disabled = false;
   window.addEventListener('keydown', (event) => {
     if (reporting.isOpen) return;
     if (event.code === 'KeyM' && !event.repeat && !event.ctrlKey && !event.metaKey) {

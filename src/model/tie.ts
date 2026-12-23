@@ -110,6 +110,17 @@ export interface MoveStep {
   /** Centimetres of the loose part, as it lies then, before the held place. */
   readonly at: number;
   readonly to: SurfacePosition;
+  /** Ropes the held place may pass on its way. It stops at all others that it does not cross. */
+  readonly passing?: readonly Passing[];
+}
+
+/** A place where a held part of a rope passes another rope, or another part of its own. */
+export interface Passing {
+  readonly rope: string;
+  /** Centimetres along that rope where they first meet. For its own rope, as it lay before. */
+  readonly at: number;
+  /** True when the held part passes underneath. */
+  readonly under: boolean;
 }
 
 /**

@@ -6,8 +6,9 @@ import { cross, length, subtract } from '../shapes/vector.ts';
 import { bendRadius, keepRound, spreadEvenly } from './bend.ts';
 import { createGivingWay } from './givingWay.ts';
 import { pathLength, type RopeLine } from './layRopes.ts';
+import type { Passage, Passages } from './passing.ts';
 import { between, distanceBetween, type Route } from './route.ts';
-import { isUnder, knotSize, possibleCrossings, sameStretch } from './stackRopes.ts';
+import { isUnder, knotSize, possibleCrossings, sameStretch, touchesKnot } from './stackRopes.ts';
 
 /** Distance between rope points before tightening, in centimetres. They move closer later. */
 const SPACING = 0.75;
@@ -43,12 +44,36 @@ const DRAG_MOVE = 0.25;
 const DRAG_PUSH = 0.4;
 /** How much a round straightens the rope beside a held place, compared to tightening. */
 const DRAG_STRAIGHTEN = 0.3;
+/**
+ * Rope that follows the held place at least this much passes ropes as well. Rope further away
+ * stops at them, so that a pull does not cross ropes far from the hand.
+ */
+const PASSES = 0.3;
+/** Rope that follows less than this counts as staying where it is. */
+const FOLLOWS = 0.05;
+/** A loop belongs to a passage that began this close to its crossings, in centimetres. */
+const NEAR = 8;
+/** How often a round pushes a turn open that has a loop pulled through it. Less lets it collapse. */
+const THREADED_PUSHES = 3;
 
 /**
  * Rope lengths can differ by less than this between browsers, in centimetres. Without it, a stored
  * amount can seem just out of reach, which costs a whole round more.
  */
 const ROUNDING = 1e-9;
+
+/** What is held while dragging, and where it goes. */
+export interface Hand {
+  /** The held point. */
+  readonly index: number;
+  readonly target: Vec3;
+  /** Rope this close to the held point follows it, in centimetres. */
+  readonly reach: number;
+  /** What the held rope passes. New crossings appear only there. */
+  readonly passages: Passages;
+  /** For each point of the rope, its place along the rope before the drag, in centimetres. */
+  readonly ownAt: readonly number[];
+}
 
 export interface Tightened {
   readonly route: Route;
@@ -69,11 +94,11 @@ export interface Tightener {
   /** Whether the rope lies snugly around something it is hooked on. */
   isTouching(): boolean;
   /**
-   * Moves a point a little towards a target, instead of tightening. Rope within `reach`
-   * centimetres of it follows, and everything else stays. Returns false when a crossing would
-   * change in a way that is not allowed. Nothing has moved then.
+   * Moves a point a little towards a target, instead of tightening. Rope close to it follows,
+   * and everything else stays. Returns false when a crossing would change in a way that is not
+   * allowed. Nothing has moved then.
    */
-  drag(index: number, target: Vec3, reach: number): boolean;
+  drag(hand: Hand): boolean;
   /** How the rope lies now, also when it got longer. */
   current(): Pick<Tightened, 'route' | 'crossings'>;
 }
@@ -98,6 +123,8 @@ interface Strand {
   readonly own: boolean;
   /** Distance between the centre lines of the two ropes lying side by side. */
   readonly reach: number;
+  /** Length of rope before each point. Only for other ropes. */
+  readonly travelled: Float64Array;
   /** For each point of the tightened rope, the numbers of nearby pieces, in order. */
   near: number[][];
 }
@@ -164,9 +191,18 @@ export function createTightener(input: TightenInput): Tightener {
       count: line.points.length / 3,
       own: false,
       reach: (width + ropeWidth(network.ropes.get(line.rope) as RopeSpec)) / 2,
+      travelled: lengthsBefore(line.points),
       near: [],
     })),
-    { rope: input.rope, points, count, own: true, reach: width, near: [] },
+    {
+      rope: input.rope,
+      points,
+      count,
+      own: true,
+      reach: width,
+      travelled: new Float64Array(),
+      near: [],
+    },
   ];
   const knots = [...network.nodes.values()]
     .filter((node) => node.kind === 'knot')
@@ -193,8 +229,52 @@ export function createTightener(input: TightenInput): Tightener {
   /** While dragging: how much each point follows the held one, from 0 to 1. */
   let follows: Float64Array | undefined;
   let maxPush = MAX_PUSH;
+  let hand: Hand | undefined;
+  /** While dragging: rope that should go under another, and touches it without crossing it yet. */
+  let touches = new Map<Passage, Meet & { readonly away: number }>();
   const isStill = (i: number) => frozen[i] === 1 || follows?.[i] === 0;
   const isLoose = (i: number) => !isStill(i) && follows?.[i] !== 1;
+
+  /**
+   * Which passage a meeting of the held rope belongs to. With `towards`, the direction from the
+   * other rope to this one, a new passage can open when the hand moves against it.
+   */
+  const passageAt = (strand: Strand, at: number, other: number, towards?: Vec3) => {
+    if (!hand || !follows) return undefined;
+    const mine = mix(follows, at);
+    const theirs = strand.own ? mix(follows, other) : 0;
+    // An earlier part of the rope can be the one that is held.
+    const isLater = mine >= theirs;
+    const place = strand.own ? mix(hand.ownAt, isLater ? other : at) : mix(strand.travelled, other);
+    // Beyond a rope it was pulled across, the tip of a loop can meet another part of that rope.
+    const across = isLater ? heldLoops.filter((loop) => isAtTip(loop, strand, at)) : [];
+    if (across.some(({ first, second }) => isWithin(other, first.with, second.with))) {
+      return undefined;
+    }
+    const behind = new Set(across.flatMap(({ passage }) => passage ?? []));
+    let passage = hand.passages.find(strand.rope, place, behind);
+    // Rope that moves along with the hand is part of the same loop, and no rope to cross.
+    const isOther = Math.min(mine, theirs) < FOLLOWS;
+    if (!passage && towards && Math.max(mine, theirs) >= PASSES && isOther) {
+      const closing = dot(handWay(pointOn(points, at)), towards) * (isLater ? -1 : 1);
+      if (closing > 0) passage = hand.passages.open(strand.rope, place);
+    }
+    return passage && { passage, isLater };
+  };
+  /** Loops held at their tip, with the passage that brought them across the other rope. */
+  let heldLoops: readonly (Turn & { readonly passage: Passage | undefined })[] = [];
+  const isAtTip = ({ first, second }: Turn, strand: Strand, at: number) =>
+    first.strand === strand && at > first.at + 1 && at < second.at - 1;
+  /** Whether a loop crosses the other rope around where this passage began. */
+  const isNear = (passage: Passage, { first, second }: Turn) => {
+    const { strand } = first;
+    const [a, b] = [first.with, second.with].map((n) =>
+      strand.own ? mix((hand as Hand).ownAt, n) : mix(strand.travelled, n),
+    ) as [number, number];
+    return passage.at > Math.min(a, b) - NEAR && passage.at < Math.max(a, b) + NEAR;
+  };
+  /** The way the hand goes, over the surface at a point. */
+  let handWay = (_: Vec3): Vec3 => ({ x: 0, y: 0, z: 0 });
 
   const measure = () => {
     for (let i = 1; i < count; i++) {
@@ -348,6 +428,19 @@ export function createTightener(input: TightenInput): Tightener {
           const room = Math.min(Math.max((nearest * spacing) / strand.reach / 2 - 1, 0), 1);
           const missing = room * strand.reach - away;
           if (missing <= 0) continue;
+          const across = { x: now.across.x * side, y: now.across.y * side, z: now.across.z * side };
+          const passes = passageAt(strand, i, k, across);
+          if (passes) {
+            const { passage, isLater } = passes;
+            const under = (passage.under && !passage.blocked) === isLater;
+            // Without a crossing, the later part of a rope is drawn on top.
+            // The place closest to crossing stands for the whole touch.
+            const isCloser = away < (touches.get(passage)?.away ?? Number.POSITIVE_INFINITY);
+            if (!passage.crossed && under && isCloser) {
+              touches.set(passage, { strand, at: i, with: k, side, under, away });
+            }
+            continue;
+          }
           const push = Math.min(missing, maxPush) * side;
           if (follows) {
             // Only one of the two may be able to move, and has to go all the way then.
@@ -437,22 +530,47 @@ export function createTightener(input: TightenInput): Tightener {
 
   /** Keeps knots, fixed ends and the held end where they are, with the rope around them. */
   const keepClear = (meets: readonly Meet[]) => {
+    type Knot = (typeof knots)[number];
+    const inside = (knot: Knot, from: Float64Array, i: number) => {
+      const away = subtract(read(from, i), knot.centre);
+      const x = dot(away, knot.side);
+      const roomX = knot.halfWidth - Math.abs(x);
+      const roomY = knot.halfHeight - Math.abs(away.y);
+      if (roomX <= 0 || roomY <= 0 || dot(away, knot.out) < -knot.halfWidth) return null;
+      return { x, y: away.y, roomX, roomY };
+    };
+    /**
+     * How a held rope passes the ropes of a knot. Over them, it also passes over the knot itself.
+     * Under them, there is only room beside the knot.
+     */
+    const passesKnot = (knot: Knot, i: number, x: number): 'over' | 'under' | undefined => {
+      if (!hand) return undefined;
+      const rope = x < 0 ? knot.ropes[0] : knot.ropes.at(-1);
+      const strand = strands.find((s) => s.rope === rope);
+      if (!strand) return undefined;
+      const { side } = knot;
+      const way = x < 0 ? -1 : 1;
+      const at = nearestPoint(strand.points, knot.centre);
+      const out = { x: side.x * way, y: side.y * way, z: side.z * way };
+      const passage = passageAt(strand, i, at, out)?.passage;
+      if (!passage) return undefined;
+      const isAtKnot = !passage.crossed && inside(knot, points, hand.index) !== null;
+      if (passage.under && isAtKnot) passage.blocked = true;
+      return passage.under && !passage.blocked ? 'under' : 'over';
+    };
     for (const knot of knots) {
       const unders = meets.filter((m) => m.under && knot.ropes.includes(m.strand.rope));
-      const inside = (from: Float64Array, i: number) => {
-        const away = subtract(read(from, i), knot.centre);
-        const x = dot(away, knot.side);
-        const roomX = knot.halfWidth - Math.abs(x);
-        const roomY = knot.halfHeight - Math.abs(away.y);
-        if (roomX <= 0 || roomY <= 0 || dot(away, knot.out) < -knot.halfWidth) return null;
-        return { x, y: away.y, roomX, roomY };
-      };
       for (let i = 1; i < last; i++) {
-        const depth = inside(points, i);
+        const depth = inside(knot, points, i);
         if (!depth) continue;
-        const under = unders.some((m) => Math.abs(m.at - i) < 3);
+        const passes = passesKnot(knot, i, depth.x);
+        const under = passes === 'under' || unders.some((m) => Math.abs(m.at - i) < 3);
         // Rope that lies on the knot already can slide along on top of it.
-        const onTop = inside(before, i) || inside(before, i - 1) || inside(before, i + 1);
+        const onTop =
+          inside(knot, before, i) ||
+          inside(knot, before, i - 1) ||
+          inside(knot, before, i + 1) ||
+          passes === 'over';
         if (onTop && !under) continue;
         if (depth.roomX < depth.roomY) {
           shift(i, knot.side, (depth.x < 0 ? -1 : 1) * Math.min(depth.roomX, 2 * MAX_MOVE));
@@ -539,10 +657,12 @@ export function createTightener(input: TightenInput): Tightener {
       .sort((a, b) => a.away - b.away);
     const chosen = new Map<Omit<Meet, 'under'>, boolean>();
     const kept = new Set<Meet>();
+    const stillThreaded = new Set<Omit<Meet, 'under'>>();
     for (const { now, was } of pairs) {
       if (chosen.has(now) || kept.has(was)) continue;
       chosen.set(now, was.under);
       kept.add(was);
+      if (threaded.has(was)) stillThreaded.add(now);
     }
     // New crossings come in pairs, and both lie the same way as the rope around them.
     const fresh = new Map<Omit<Meet, 'under'>, boolean>();
@@ -579,6 +699,8 @@ export function createTightener(input: TightenInput): Tightener {
         (other) =>
           other !== was &&
           !paired.has(other) &&
+          !threaded.has(was) &&
+          !threaded.has(other) &&
           other.strand === was.strand &&
           other.side !== was.side &&
           other.under === was.under,
@@ -600,6 +722,7 @@ export function createTightener(input: TightenInput): Tightener {
     return {
       meets,
       lost,
+      threaded: new Set(meets.filter((_, i) => stillThreaded.has(known[i] as Meet))),
       fresh: meets.filter((_, i) => fresh.has(known[i] as Omit<Meet, 'under'>)),
     };
   };
@@ -619,6 +742,12 @@ export function createTightener(input: TightenInput): Tightener {
     const own = m.strand.own ? mix(along, m.with) : undefined;
     return { ...m, under: isUnder(stored, m.strand.rope, mix(along, m.at), own) };
   });
+
+  /**
+   * Crossings of a loop pulled through another one. Friction holds it there when tightening, but
+   * a hand can pull it out again.
+   */
+  let threaded: ReadonlySet<Meet> = new Set();
 
   // Only a rope that got shorter is shown. That makes the amount enough to repeat the result.
   const isHook = ({ first, second }: Turn) => first.under !== second.under;
@@ -666,14 +795,29 @@ export function createTightener(input: TightenInput): Tightener {
   let checkedAt = 0;
   let checkedLength = total;
   let tight = count < 3;
+  // A loop pulled through another one is held there by friction, and keeps its size.
+  if (!input.keepPlaces) {
+    const loops = findThreaded(meets, (4 * width * last) / total);
+    threaded = new Set(loops.flatMap((loop) => loop.meets));
+    for (const { from, to } of loops) {
+      const edge = Math.min((1.5 * width * last) / total, (to - from) / 2 - 0.5);
+      for (let i = Math.ceil(from + edge); i <= to - edge; i++) frozen[i] = 1;
+    }
+  }
 
   /** What holds the rope at the start of a round. */
   const findHolds = () => {
     const turns = findTurns(meets);
-    const free = turns.filter(({ first, second }) => first.under === second.under);
+    const free = turns.filter(
+      ({ first, second }) => first.under === second.under && !threaded.has(first),
+    );
     const hooks = turns.filter(isHook);
     const triangles = findTriangles(meets, (4 * width * last) / total);
-    const locked = new Set([...hooks.flatMap((t) => [t.first, t.second]), ...triangles.flat()]);
+    const locked = new Set([
+      ...hooks.flatMap((t) => [t.first, t.second]),
+      ...triangles.flat(),
+      ...threaded,
+    ]);
     const sides = strands.map((strand) =>
       strand.near.map((list, i) => (list.length > 0 ? placesBeside(strand, i) : [])),
     );
@@ -689,16 +833,79 @@ export function createTightener(input: TightenInput): Tightener {
     for (let i = 1; i < last; i++) keepOutside(i);
   };
 
+  /** Close to a crossing ropes do not stop each other, so the hand can pass one unnoticed. */
+  const openAtHand = (meet: Meet, fresh: readonly Meet[]) => {
+    const { strand } = meet;
+    if (!hand || heldLoops.some((loop) => loop.first.strand === strand)) return undefined;
+    const { index, ownAt, passages } = hand;
+    const isAcross = (m: Meet) => m.strand === strand && m.side !== meet.side;
+    if (!fresh.some((m) => isAcross(m) && m.at < index !== meet.at < index)) return undefined;
+    const place = strand.own ? mix(ownAt, meet.with) : mix(strand.travelled, meet.with);
+    // The hand may have touched it a little further along, before crossing it here.
+    const touched = passages.list.find(
+      (p) => !p.crossed && p.rope === strand.rope && Math.abs(p.at - place) < NEAR,
+    );
+    const passage = touched ?? passages.open(strand.rope, place);
+    return passage && { passage, isLater: true };
+  };
+
+  /** Gives new crossings of a held rope the user's choice, and finds those not allowed. */
+  const passFresh = ({ meets: found, lost, fresh }: ReturnType<typeof followMeets>) => {
+    const groups = new Map<Passage, { meet: Meet; isLater: boolean }[]>();
+    const wrong = [...lost];
+    for (const meet of fresh) {
+      const passes = passageAt(meet.strand, meet.at, meet.with) ?? openAtHand(meet, fresh);
+      if (!passes) {
+        wrong.push(meet);
+        continue;
+      }
+      const { passage, isLater } = passes;
+      groups.set(passage, [...(groups.get(passage) ?? []), { meet, isLater }]);
+    }
+    const changed = new Map<Meet, Meet>();
+    const passed: Passage[] = [];
+    for (const [passage, group] of groups) {
+      // A loop goes across and comes back.
+      const sides = group.reduce((sum, { meet }) => sum + meet.side, 0);
+      if (sides !== 0) {
+        wrong.push(...group.map(({ meet }) => meet));
+        continue;
+      }
+      passed.push(passage);
+      const touching = ({ strand, at }: Meet) =>
+        !strand.own && touchesKnot(network, part, spec, pointOn(points, at));
+      if (passage.under && group.some(({ meet }) => touching(meet))) passage.blocked = true;
+      const goesUnder = passage.under && !passage.blocked;
+      for (const { meet, isLater } of group) {
+        changed.set(meet, { ...meet, under: goesUnder === isLater });
+      }
+    }
+    return { meets: found.map((m) => changed.get(m) ?? m), wrong, passed };
+  };
+
   /** Follows the crossings after a round. Returns false when they could not be kept. */
   const keepCrossings = (locked: ReadonlySet<Meet>): boolean => {
-    /** What went wrong. A held rope stops at others, but tightening may push it across them. */
-    const wrong = ({ lost, fresh }: ReturnType<typeof followMeets>) =>
-      follows ? [...lost, ...fresh] : lost;
+    /**
+     * A held rope crosses others only where it may. Tightening may push it across them, except in
+     * a knot with a loop pulled through, which would get tangled.
+     */
+    const follow = () => {
+      const next = followMeets(meets, locked);
+      return follows
+        ? { ...next, ...passFresh(next) }
+        : {
+            ...next,
+            wrong:
+              threaded.size > 0
+                ? [...next.lost, ...next.fresh.filter((m) => m.strand.own)]
+                : next.lost,
+          };
+    };
     total = measure();
-    let next = followMeets(meets, locked);
-    for (let attempt = 0; wrong(next).length > 0 && attempt < 3; attempt++) {
+    let next = follow();
+    for (let attempt = 0; next.wrong.length > 0 && attempt < 3; attempt++) {
       // Over and under never change. Rope that cannot keep them stays where it was.
-      for (const m of wrong(next)) {
+      for (const m of next.wrong) {
         for (const at of m.strand.own ? [m.at, m.with] : [m.at]) {
           const reach = 3 * (attempt + 1);
           const from = Math.max(1, Math.floor(at) - reach);
@@ -709,14 +916,16 @@ export function createTightener(input: TightenInput): Tightener {
         if (!m.strand.own && !follows) giving.undo(m.strand.points, m.with);
       }
       total = measure();
-      next = followMeets(meets, locked);
+      next = follow();
     }
-    if (wrong(next).length > 0) {
+    if (next.wrong.length > 0) {
       points.set(before);
       total = measure();
       return false;
     }
     meets = next.meets;
+    threaded = next.threaded;
+    for (const m of 'passed' in next ? next.passed : []) m.crossed = true;
     return true;
   };
 
@@ -735,16 +944,65 @@ export function createTightener(input: TightenInput): Tightener {
     }
   };
 
-  const drag = (index: number, target: Vec3, reach: number): boolean => {
+  /** Decides how much each point follows the held one, with a reach for each side of it. */
+  const follow = (index: number, behind: number, ahead: number) => {
+    const shares = new Float64Array(count);
+    for (let i = 1; i < last; i++) {
+      const away = (travelled[i] as number) - (travelled[index] as number);
+      const part = away < 0 ? -away / behind : away / ahead;
+      if (part < 1) shares[i] = (1 - part * part) * (1 - part * part);
+    }
+    follows = shares;
+  };
+
+  /**
+   * How far the rope follows on each side of the hand. When the hand passes a rope the other way
+   * than the held rope does close by, that crossing stays behind. Otherwise it would slide along
+   * past the hand, and the rope would never be crossed as chosen.
+   */
+  const freeReach = (index: number, reach: number): [number, number] => {
+    const free: [number, number] = [reach, reach];
+    for (const { strand, at, with: other, under } of meets) {
+      const way = at < index ? 0 : 1;
+      const away = Math.abs(mix(travelled, at) - (travelled[index] as number));
+      if (away >= free[way]) continue;
+      const beside = placesBeside(strand, index)
+        .filter((p) => Math.abs(p.away) < 1.5 * strand.reach)
+        .sort((a, b) => Math.abs(a.piece - other) - Math.abs(b.piece - other))[0];
+      if (!beside) continue;
+      const side = beside.away < 0 ? -1 : 1;
+      const { x, y, z } = beside.across;
+      const towards = { x: x * side, y: y * side, z: z * side };
+      const passage = passageAt(strand, index, beside.piece + beside.t, towards)?.passage;
+      if (!passage || passage.crossed) continue;
+      if ((passage.under && !passage.blocked) !== under) free[way] = Math.max(away * 0.8, 0.1);
+    }
+    return free;
+  };
+
+  const drag = (by: Hand): boolean => {
+    const { index, target, reach } = by;
     round++;
     before.set(points);
+    hand = by;
+    touches = new Map();
     const { free, hooks, triangles, locked, sides } = findHolds();
-    follows = new Float64Array(count);
     maxPush = DRAG_PUSH;
-    for (let i = 1; i < last; i++) {
-      const away = Math.abs((travelled[i] as number) - (travelled[index] as number)) / reach;
-      if (away < 1) follows[i] = (1 - away * away) * (1 - away * away);
-    }
+    follow(index, reach, reach);
+
+    // The widest first, so that each finds the passage that was opened before the next one.
+    const seen = new Set<Passage>();
+    heldLoops = free
+      .filter(({ first, second }) => first.at < index && second.at > index)
+      .sort((a, b) => a.first.at - b.first.at)
+      .map((turn) => {
+        const { strand } = turn.first;
+        const passage = by.passages.list.find(
+          (p) => p.crossed && p.rope === strand.rope && !seen.has(p) && isNear(p, turn),
+        );
+        if (passage) seen.add(passage);
+        return { ...turn, passage };
+      });
 
     // The same way over the surface for every point, although it faces another way there.
     const held = read(points, index);
@@ -756,10 +1014,20 @@ export function createTightener(input: TightenInput): Tightener {
     };
     const own = directions(held);
     const [right, up] = [dot(way, own.right), dot(way, own.up)];
+    handWay = (point) => {
+      const there = directions(point);
+      return {
+        x: there.right.x * right + there.up.x * up,
+        y: there.right.y * right + there.up.y * up,
+        z: there.right.z * right + there.up.z * up,
+      };
+    };
+    const [behind, ahead] = freeReach(index, reach);
+    if (behind < reach || ahead < reach) follow(index, behind, ahead);
     const size = Math.sqrt(right * right + up * up);
     const step = size > DRAG_MOVE ? DRAG_MOVE / size : 1;
     for (let i = 1; i < last; i++) {
-      const share = (follows[i] as number) * step;
+      const share = (follows?.[i] ?? 0) * step;
       if (share === 0) continue;
       const there = directions(read(points, i));
       shift(i, there.right, right * share);
@@ -775,7 +1043,9 @@ export function createTightener(input: TightenInput): Tightener {
     roundOff();
     const kept = keepCrossings(locked);
     if (kept) refreshNear();
+    for (const passage of touches.keys()) if (passage.crossed) touches.delete(passage);
     follows = undefined;
+    hand = undefined;
     maxPush = MAX_PUSH;
     return kept;
   };
@@ -795,8 +1065,11 @@ export function createTightener(input: TightenInput): Tightener {
     giving.finish(() => {
       for (const hook of hooks) giveWay(hook);
     });
-    // Whatever could not give way far enough stops the rope.
-    for (const hook of hooks) keepHooked(hook);
+    // Whatever could not give way far enough stops the rope. Around a loop pulled through, two
+    // sides of it pull on the same turn, so that turn needs more push to stay open.
+    for (let n = 0; n < (threaded.size > 0 ? THREADED_PUSHES : 1); n++) {
+      for (const hook of hooks) keepHooked(hook);
+    }
     roundOff();
 
     if (!keepCrossings(locked)) {
@@ -833,7 +1106,7 @@ export function createTightener(input: TightenInput): Tightener {
 
   return {
     drag,
-    current: () => asLoose(points, meets),
+    current: () => asLoose(points, [...meets, ...touches.values()]),
     isTouching: () =>
       findTurns(meets).some((turn) => {
         const { strand } = turn.first;
@@ -976,6 +1249,57 @@ function findTurns(meets: readonly Meet[]): Turn[] {
   return turns;
 }
 
+/** A loop of the rope pulled through another loop of it. */
+interface Threaded {
+  /** The crossings with both sides of the other loop. */
+  readonly meets: readonly Meet[];
+  /** The first and last point beyond the far side. */
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * Finds loops of a rope pulled through another loop of it: over one side of that loop and under
+ * the other, or the other way round. In a tight knot, other crossings can come between those of
+ * one side, so all within `size` points are compared.
+ */
+function findThreaded(meets: readonly Meet[], size: number): Threaded[] {
+  const own = meets.filter((m) => m.strand.own);
+  // Either the later or the earlier part of the rope can be the loop pulled through.
+  return [true, false].flatMap((isLater) => {
+    const sorted = own
+      .map((meet) => ({
+        meet,
+        through: isLater ? meet.at : meet.with,
+        across: isLater ? meet.with : meet.at,
+      }))
+      .sort((a, b) => a.across - b.across);
+    // Both crossings with one side of the other loop lie close together there.
+    const pairs = sorted.flatMap((b, i) =>
+      sorted.slice(0, i).flatMap((a, k) => {
+        const from = Math.min(a.through, b.through);
+        const to = Math.max(a.through, b.through);
+        const apart = b.across - a.across;
+        const isLoop =
+          (k === i - 1 || apart < size) &&
+          a.meet.under === b.meet.under &&
+          a.meet.side !== b.meet.side &&
+          to - from > apart;
+        return isLoop ? [{ meets: [a.meet, b.meet], under: a.meet.under, from, to }] : [];
+      }),
+    );
+    return pairs.flatMap((outer) =>
+      pairs
+        .filter((p) => p.from > outer.from && p.to < outer.to && p.under !== outer.under)
+        .map(({ meets, from, to }) => ({ meets: [...outer.meets, ...meets], from, to })),
+    );
+  });
+}
+
+function isWithin(n: number, a: number, b: number): boolean {
+  return n >= Math.min(a, b) - 1 && n <= Math.max(a, b) + 1;
+}
+
 /** Points on the flat map of the surface: across and up in turn. */
 function mapPoints(points: Float64Array, part: ShapePart): Float64Array {
   const map = new Float64Array((points.length / 3) * 2);
@@ -1060,7 +1384,27 @@ function pointOn(points: Float64Array, at: number): Vec3 {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
 }
 
-function mix(values: Float64Array, at: number): number {
+function lengthsBefore(points: Float64Array): Float64Array {
+  const lengths = new Float64Array(points.length / 3);
+  for (let i = 1; i < lengths.length; i++) {
+    lengths[i] = (lengths[i - 1] as number) + pathLength(points, i - 1, i);
+  }
+  return lengths;
+}
+
+function nearestPoint(points: Float64Array, to: Vec3): number {
+  let best = 0;
+  let nearest = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < points.length / 3; i++) {
+    const away = length(subtract(read(points, i), to));
+    if (away >= nearest) continue;
+    nearest = away;
+    best = i;
+  }
+  return best;
+}
+
+function mix(values: ArrayLike<number>, at: number): number {
   const i = Math.floor(at);
   const from = values[i] as number;
   return from + ((values[i + 1] ?? from) - from) * (at - i);

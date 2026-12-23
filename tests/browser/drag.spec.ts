@@ -150,12 +150,33 @@ test('moves a part of the loose rope', async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath('moved.png') });
 
   // The blue ropes are in the way.
+  await page.getByLabel('Stop at ropes').check();
   await page.mouse.move(510, 290);
   await page.mouse.down();
   await page.mouse.move(420, 290, { steps: 10 });
   await expect(status).toContainText('Something is in the way');
   await page.screenshot({ path: testInfo.outputPath('stopped.png') });
+  await page.keyboard.press('Escape');
   await page.mouse.up();
+
+  // Without the switch it passes them, and under them with Shift.
+  await page.getByLabel('Stop at ropes').uncheck();
+  await page.mouse.move(510, 290);
+  await page.mouse.down();
+  await page.mouse.move(420, 290, { steps: 10 });
+  await expect(status).toContainText('Going over');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await page.mouse.move(510, 290);
+  await page.mouse.down();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(420, 290, { steps: 10 });
+  await expect(status).toContainText('Going under');
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await page.mouse.move(850, 200);
+  await expect.poll(() => isRed(420), { timeout: 30_000 }).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('loop-under.png') });
   expect(errors).toEqual([]);
 });
 

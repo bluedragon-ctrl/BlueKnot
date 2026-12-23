@@ -137,7 +137,7 @@ function carryOut(
     const then = { ...network, pulls: change.pulls, openings };
     const others = settledRopes(then).filter((line) => !line.along);
     const input = { network: then, part, rope, route, crossings, others };
-    if (change.kind === 'move') return movePart(input, change.at, change.to);
+    if (change.kind === 'move') return movePart(input, change.at, change.to, change.passing);
     return createTightener(input).tightenTo(change.amount);
   }
   let kept = 0;
