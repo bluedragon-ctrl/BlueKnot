@@ -6,6 +6,8 @@ export interface Tie {
   readonly version: 1;
   readonly shape: CylinderSpec;
   readonly ropes: readonly RopeSpec[];
+  /** Ropes are tightened as strands in space. Otherwise as lines on the surface with a height. */
+  readonly in3D?: boolean;
   readonly steps: readonly Step[];
 }
 
@@ -84,7 +86,8 @@ export interface WrapStep {
   /**
    * Centimetres of the loose part, as it lies now, that stay before this path continues. Used
    * once the rope has been tightened, because the tightened places are not stored. Places in
-   * `crossings` then count from there, and a negative `with` counts back into what stayed.
+   * `crossings` then count from there. A negative `with` is a place in what stayed, that many
+   * centimetres back.
    */
   readonly after?: number;
   /**
@@ -101,6 +104,13 @@ export interface TightenStep {
   readonly rope: string;
   /** Rope to take out, in centimetres. Less comes out if the rope gets tight before that. */
   readonly amount: number;
+  /**
+   * Only when done in 3D: for how long the rope was pulled, in rounds of the solver. Repeating as
+   * many gives exactly the same rope.
+   */
+  readonly rounds?: number;
+  /** Only when done in 3D: pulled until nothing more came out, however long that takes. */
+  readonly tight?: boolean;
 }
 
 /**

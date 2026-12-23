@@ -4,6 +4,7 @@ import { ROPE_THICKNESS } from '../model/tie.ts';
 import { createView, type View } from '../render/view.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { connectSlider } from '../ui/slider.ts';
+import { calculateBeside } from './calculator.ts';
 import { connectDragging, type DragMessage } from './dragging.ts';
 import { connectReporting } from './reporting.ts';
 import { connectShortcuts } from './shortcuts.ts';
@@ -19,6 +20,7 @@ const stop = document.querySelector<HTMLInputElement>('#stop');
 const pin = document.querySelector<HTMLInputElement>('#pin');
 const singleBlue = document.querySelector<HTMLInputElement>('#single-blue');
 const singleRed = document.querySelector<HTMLInputElement>('#single-red');
+const in3D = document.querySelector<HTMLInputElement>('#in-3d');
 const tighten = document.querySelector<HTMLButtonElement>('#tighten');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
 const shortcuts = document.querySelector<HTMLElement>('#shortcuts');
@@ -32,6 +34,7 @@ if (
   !pin ||
   !singleBlue ||
   !singleRed ||
+  !in3D ||
   !tighten ||
   !reset ||
   !shortcuts
@@ -79,7 +82,8 @@ function describeDrag(message: DragMessage): string {
   return parts.filter(Boolean).join(' · ');
 }
 
-function describeTightening({ amount, turns, left, tight }: TightenState): string {
+function describeTightening({ amount, turns, left, tight, ready }: TightenState): string {
+  if (!ready) return 'The ropes make room for each other';
   const parts = [
     `${amount.toFixed(1)} cm tightened`,
     `${turns.toFixed(1)} turns, ${Math.round(left)} cm of rope left`,
@@ -91,9 +95,20 @@ function describeTightening({ amount, turns, left, tight }: TightenState): strin
 try {
   const cylinder = createCylinder(startingTie.shape.radius, startingTie.shape.height);
   let view: View | undefined;
-  const tying = createTying(cylinder, ROPE_THICKNESS.min, ({ network, lines }) => {
-    view?.setRopes(network, lines);
+  /** Shown while ropes are worked out beside the drawing, which can take seconds. */
+  let showWork = (_isWorking: boolean) => {};
+  const calculator = calculateBeside(startingTie.shape, (message) => {
+    console.error(message);
+    status.textContent = 'Working out the ropes in 3D failed. Reload the page to continue.';
   });
+  const tying = createTying(
+    cylinder,
+    ROPE_THICKNESS.min,
+    ({ network, lines }) => view?.setRopes(network, lines),
+    [],
+    undefined,
+    { in3D: in3D.checked, calculator, onWork: (isWorking) => showWork(isWorking) },
+  );
   const { network, lines } = tying.scene;
   const created = await createView(
     container,
@@ -108,6 +123,10 @@ try {
   view = created;
   const showMessage = (message: DragMessage) => {
     status.textContent = `${describeDrag(message)} · ${created.backend}`;
+  };
+  showWork = (isWorking) => {
+    if (isWorking) status.textContent = `Working out the ropes · ${created.backend}`;
+    else showMessage({ kind: 'idle' });
   };
   const reporting = connectReporting(created, tying, cylinder, {
     app: { version, build: __BUILD__, backend: created.backend },
@@ -142,6 +161,7 @@ try {
     mirror,
     pin,
     stop,
+    in3D,
     isReporting: () => reporting.isOpen,
     isHolding: () => dragging.isHolding,
   });
@@ -155,6 +175,11 @@ try {
   if (singleBlue.checked || singleRed.checked) chooseStrands();
   singleBlue.disabled = false;
   singleRed.disabled = false;
+  in3D.addEventListener('change', () => {
+    tightening.stop();
+    tying.setIn3D(in3D.checked);
+  });
+  in3D.disabled = false;
   reset.addEventListener('click', () => {
     tightening.stop();
     singleBlue.checked = false;

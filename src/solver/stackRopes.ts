@@ -38,6 +38,10 @@ interface Layer {
   readonly tied: ReadonlySet<number>;
   /** Points with another rope on top, which holds them down. */
   readonly pressed: Set<number>;
+  /** 1 for points whose place was worked out in 3D, where nothing has to be raised any more. */
+  readonly known?: Uint8Array | undefined;
+  /** All of them were, or it is a knot, which never moves. */
+  readonly isKnown: boolean;
 }
 
 /** The upper rope's point has to be `clearance` above a place on the lower rope. */
@@ -75,11 +79,15 @@ export function stackRopes(
   });
 
   for (const { lower, piece } of contacts) lower.pressed.add(piece).add(piece + 1);
+  for (const layer of layers) comeDown(layer);
 
   if (!stack(contacts)) {
     // In a tight knot, ropes can lie on each other in a circle. No height is right then, so none
     // gets higher than all that lies below it there.
-    for (const { lifted } of layers) lifted.fill(0);
+    for (const layer of layers) {
+      layer.lifted.fill(0);
+      comeDown(layer);
+    }
     stack(contacts, highestLifts(contacts));
   }
   return lines.map((line, i) => withHeights(line, layers[i] as Layer, part));
@@ -201,6 +209,9 @@ function asLayer(line: RopeLine, network: Network, part: ShapePart): Layer {
       (travelled[i - 1] as number) + length({ x: q.x - p.x, y: q.y - p.y, z: q.z - p.z });
   }
   const tied = line.sections.filter((s) => network.nodes.get(s.to)?.kind === 'knot');
+  // The part of a loose rope that is always fixed was an obstacle in 3D as well.
+  const start = line.along ? (line.sections.at(-1)?.first ?? 0) : 0;
+  const known = line.space?.known.map((k, i) => (i < start ? (line.space?.known[start] ?? 0) : k));
   return {
     rope: line.rope,
     points,
@@ -212,7 +223,26 @@ function asLayer(line: RopeLine, network: Network, part: ShapePart): Layer {
     travelled,
     tied: new Set(tied.map((s) => s.last)),
     pressed: new Set(),
+    known,
+    isKnown: known?.every((k) => k === 1) ?? false,
   };
+}
+
+/** Rope laid on from a place in space comes down to the surface gently. */
+function comeDown({ known, base, thickness, travelled, lifted, count }: Layer) {
+  if (!known) return;
+  for (const way of [-1, 1]) {
+    for (let from = 0; from < count; from++) {
+      if (!known[from] || known[from + way] !== 0) continue;
+      const height = (base[from] as number) - thickness / 2;
+      const reach = RAMP * Math.min(height, RAMP_LIMIT * thickness);
+      for (let k = from + way; k >= 0 && k < count && !known[k]; k += way) {
+        const near = 1 - Math.abs((travelled[k] as number) - (travelled[from] as number)) / reach;
+        if (!(near > 0)) break;
+        lifted[k] = Math.max(lifted[k] as number, height * near * near);
+      }
+    }
+  }
 }
 
 function heightOf({ base, lifted }: Layer, index: number): number {
@@ -226,11 +256,13 @@ function heightOf({ base, lifted }: Layer, index: number): number {
  * raising each other.
  */
 function raise(layer: Layer, index: number, lift: number) {
-  const { lifted, travelled, thickness, count, tied, pressed } = layer;
+  const { lifted, travelled, thickness, count, tied, pressed, known } = layer;
+  // New rope lifts itself, but not the rope before it that already has its place in space.
+  const stays = (k: number) => tied.has(k) || pressed.has(k) || (known?.[k] && !known[index]);
   lifted[index] = lift;
   const reach = RAMP * Math.min(lift, RAMP_LIMIT * thickness);
   for (const way of [-1, 1]) {
-    for (let k = index + way; k >= 0 && k < count && !tied.has(k) && !pressed.has(k); k += way) {
+    for (let k = index + way; k >= 0 && k < count && !stays(k); k += way) {
       const away = Math.abs((travelled[k] as number) - (travelled[index] as number));
       const near = 1 - away / reach;
       if (near <= 0) break;
@@ -241,15 +273,23 @@ function raise(layer: Layer, index: number, lift: number) {
 
 function withHeights(line: RopeLine, { lifted }: Layer, part: ShapePart): RopeLine {
   if (lifted.every((lift) => lift === 0)) return line;
-  const points = line.points.slice();
-  lifted.forEach((lift, i) => {
-    if (lift === 0) return;
-    const { x, y, z } = part.normal(read(line.points, i));
-    points[i * 3] = (points[i * 3] as number) + x * lift;
-    points[i * 3 + 1] = (points[i * 3 + 1] as number) + y * lift;
-    points[i * 3 + 2] = (points[i * 3 + 2] as number) + z * lift;
-  });
-  return { ...line, points };
+  const raised = (old: Float64Array) => {
+    const points = old.slice();
+    lifted.forEach((lift, i) => {
+      if (lift === 0) return;
+      const { x, y, z } = part.normal(read(line.points, i));
+      points[i * 3] = (points[i * 3] as number) + x * lift;
+      points[i * 3 + 1] = (points[i * 3 + 1] as number) + y * lift;
+      points[i * 3 + 2] = (points[i * 3 + 2] as number) + z * lift;
+    });
+    return points;
+  };
+  const { space } = line;
+  return {
+    ...line,
+    points: raised(line.points),
+    ...(space && { space: { ...space, strands: space.strands.map(raised) } }),
+  };
 }
 
 /** Finds all places where a wrapped rope touches what was there before it. */
@@ -267,6 +307,8 @@ function addContacts(
 
   const add = (index: number, lower: Layer, meeting: Meeting) => {
     const { piece, t, clearance } = meeting;
+    // Both were worked out together.
+    if (own.known?.[index] && (lower.isKnown || lower.known?.[piece])) return;
     const place = along[index] as number;
     const other = lower === own ? (along[piece] as number) : undefined;
     if (lower.rope !== undefined && isUnder(crossings, lower.rope, place, other)) {
@@ -291,6 +333,7 @@ function addContacts(
     const point = read(own.points, i);
     const normal = part.normal(point);
     for (const lower of lowers) {
+      if (own.known?.[i] && lower.isKnown) continue;
       // On its way under a rope beside the knot that holds it, a rope only leans on the knot's edge.
       const isBeside = lower.holds?.some((id) =>
         isUnder(crossings, id, along[i] as number, undefined),
@@ -457,6 +500,7 @@ function knotFronts(network: Network, part: ShapePart): Layer[] {
           travelled: Float64Array.of(0, half, 2 * half),
           tied: new Set(),
           pressed: new Set(),
+          isKnown: true,
         };
       });
     });

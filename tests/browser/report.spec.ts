@@ -24,9 +24,12 @@ test('saves a problem report that can be replayed elsewhere', async ({ page }, t
   await page.waitForTimeout(1000);
 
   await page.mouse.move(850, 200);
-  await page.keyboard.press('r');
   const note = page.getByLabel('What is wrong?');
-  await expect(note).toBeVisible();
+  // Only possible once the ropes rest, which takes a while where pictures are drawn slowly.
+  await expect(async () => {
+    await page.keyboard.press('r');
+    await expect(note).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 60_000 });
   await note.fill('');
   await note.pressSequentially('my rope');
   await expect(note).toHaveValue('my rope');

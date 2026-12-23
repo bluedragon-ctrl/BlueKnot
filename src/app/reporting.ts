@@ -35,7 +35,7 @@ export function connectReporting(
   const show = () => {
     if (!panel.hidden) return;
     if (tying.busy) {
-      onMessage('Let go of the rope first, then report the problem');
+      onMessage('Wait until the ropes rest, then report the problem');
       return;
     }
     controls.inert = true;

@@ -3,17 +3,17 @@
  *
  *   npm run ropes3d:locked
  *
- * Rope has no friction in the 3D experiment, so the loop slides out. Holding the loop while the knot
+ * Rope has no friction in 3D, so the loop slides out. Holding the loop while the knot
  * closes, and locking the knot then, keeps it.
  */
 import { CLASSICAL, cylinder, wrap } from '../../src/app/knotRoutes.ts';
 import { createTying, type Tying } from '../../src/app/tying.ts';
 import { STRAND_CHOICES } from '../../src/model/startingTie.ts';
 import { looseRope } from '../../src/solver/looseRopes.ts';
+import { Ropes, type StrandInput } from '../../src/solver/ropes3d.ts';
 import { distanceBetween } from '../../src/solver/route.ts';
 import { type Picture, savePictures } from '../knotPictures.ts';
-import { deepest, liftThin, sceneOf, strandsNow } from './lift.ts';
-import { Ropes } from './solver.ts';
+import { deepest, liftScene, sceneOf, strandsNow } from './lift.ts';
 
 const at = (u: number, v: number) => ({ part: 'body', u, v });
 
@@ -60,6 +60,12 @@ const run = (ropes: Ropes, rounds: number, most = 0.4) => {
   for (let i = 0; i < rounds; i++) ropes.round(most);
 };
 
+const stiff = (strands: readonly StrandInput[]) =>
+  strands.map((strand): StrandInput => {
+    const { limit, ...rest } = strand;
+    return limit === undefined ? strand : { ...rest, fixed: true };
+  });
+
 const row: Picture[] = [];
 for (const [strands, thickness] of [
   ['single', 1],
@@ -75,7 +81,8 @@ for (const [strands, thickness] of [
     row.push({ label: `${label}, ${what}`, scene, around: cylinder.toPoint(at(0.3, 0.53)) });
   };
   const results = [false, true].map((isLocked) => {
-    const ropes = new Ropes(liftThin(tying.tie, cylinder), cylinder);
+    // Blue ropes stay here, and the loop is held by hand.
+    const ropes = new Ropes(stiff(liftScene(tying.scene, cylinder)), cylinder);
     // The rope grows to its full thickness first, so that both strands have room where they are held.
     run(ropes, 110, 0.05);
     for (const { strand, place } of tips(ropes)) ropes.hold(strand, place);

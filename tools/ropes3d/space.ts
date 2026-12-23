@@ -12,8 +12,8 @@ import { tiedBy, type Visit } from '../../src/app/knotIdentity.ts';
 import type { Vec3 } from '../../src/model/geometry.ts';
 import { createCylinder } from '../../src/shapes/cylinder.ts';
 import type { ShapePart } from '../../src/shapes/shape.ts';
+import { Ropes, type StrandInput } from '../../src/solver/ropes3d.ts';
 import { deepest, sharpest, strandsNow } from './lift.ts';
-import { Ropes, type StrandInput } from './solver.ts';
 
 /** From the middle to the axis of each post, and half the width of a post. */
 const AWAY = 22;

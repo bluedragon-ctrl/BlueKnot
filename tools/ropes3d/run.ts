@@ -1,5 +1,5 @@
 /**
- * Ties classical knots as the app does, tightens them with the 3D experiment, and compares both.
+ * Ties classical knots as the app does, tightens them in both ways, and compares the results.
  *
  *   npm run ropes3d                 all knots, about a minute
  *   npm run ropes3d -- "cow hitch"  one of them
@@ -11,13 +11,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { CLASSICAL, cylinder, tighten, wrapAlong } from '../../src/app/knotRoutes.ts';
+import { howStrandsAreTied, isSame, middleOf } from '../../src/app/strandIdentity.ts';
 import { createTying } from '../../src/app/tying.ts';
 import { STRAND_CHOICES } from '../../src/model/startingTie.ts';
 import { ROPE_THICKNESS } from '../../src/model/tie.ts';
+import type { StrandInput } from '../../src/solver/ropes3d.ts';
+import { createPull3D, MOST_ROUNDS } from '../../src/solver/tighten3d.ts';
 import { type Picture, savePictures } from '../knotPictures.ts';
-import { deepest, liftThin, sceneOf, sharpest, strandsNow, strandsOf } from './lift.ts';
-import { Ropes } from './solver.ts';
-import { howStrandsAreTied, isSame, middleOf } from './tied.ts';
+import { deepest, liftScene, sceneOf, sharpest, strandsOf } from './lift.ts';
 
 interface Case {
   readonly knot: string;
@@ -41,12 +42,11 @@ interface Result extends Case {
   readonly done: boolean;
   readonly rounds: number;
   readonly seconds: number;
-  /** Rope taken out of all strands, in centimetres. */
+  /** Rope taken out of each strand, in centimetres. */
   readonly out: number;
   readonly pictures: readonly Picture[];
 }
 
-const MOST_ROUNDS = 5000;
 /** Rounds between two looks at the ropes. */
 const EACH = 50;
 
@@ -54,41 +54,39 @@ function measure({ knot, strands, thickness }: Case): Result {
   const { line } = CLASSICAL[knot] as (typeof CLASSICAL)[string];
   const tying = createTying(cylinder, thickness, () => {}, [], STRAND_CHOICES[strands]);
   wrapAlong(tying, line);
-  const start = liftThin(tying.tie, cylinder, true);
+  const start = liftScene(tying.scene, cylinder);
   const before = howStrandsAreTied(start, cylinder);
-  const ropes = new Ropes(start, cylinder);
-  const full = ropes.length;
-  let rounds = 0;
+  const pull = createPull3D(start, cylinder);
+  const strandsAt = (): StrandInput[] =>
+    pull.strands().map(({ points }, i): StrandInput => {
+      const strand = start[i] as StrandInput;
+      return { ...strand, points, thickness: strand.growsTo?.thickness ?? strand.thickness };
+    });
   let time = 0;
   let worst = 0;
-  let calm = 0;
-  let last = full;
   let tied = true;
-  while (rounds < MOST_ROUNDS && calm < 3) {
+  while (!pull.state.tight) {
     const started = performance.now();
-    for (let i = 0; i < EACH; i++) ropes.round(0.4);
+    pull.pull({ rounds: pull.state.rounds + EACH });
     time += performance.now() - started;
-    rounds += EACH;
-    if (ropes.grown) {
-      const seen = strandsNow(ropes);
-      worst = Math.max(worst, deepest(seen));
-      tied &&= isSame(howStrandsAreTied(seen, cylinder), before);
-    }
-    calm = ropes.grown && last - ropes.length < 0.1 ? calm + 1 : 0;
-    last = ropes.length;
+    if (!pull.state.ready) continue;
+    const seen = strandsAt();
+    worst = Math.max(worst, deepest(seen));
+    tied &&= isSame(howStrandsAreTied(seen, cylinder), before);
   }
+  const { rounds, amount } = pull.state;
   tighten(tying, 5000, 5);
   const today = strandsOf(tying.scene, cylinder);
-  const now = strandsNow(ropes);
-  const look = (seen: typeof now): Look => ({ overlap: deepest(seen), bend: sharpest(seen) });
+  const now = strandsAt();
+  const look = (seen: StrandInput[]): Look => ({ overlap: deepest(seen), bend: sharpest(seen) });
   const what = `${strands} ${thickness * 10} mm`;
   return {
     ...{ knot, strands, thickness, worst, tied, rounds },
     today: look(today),
     now: look(now),
-    done: calm >= 3,
+    done: rounds < MOST_ROUNDS,
     seconds: time / 1000,
-    out: full - ropes.length,
+    out: amount,
     pictures: [
       { label: `today, ${what}`, scene: tying.scene, around: tying.scene },
       {

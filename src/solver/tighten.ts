@@ -902,7 +902,8 @@ export function createTightener(input: TightenInput): Tightener {
   let tight = count < 3;
   // A loop pulled through another one is held there by friction, and keeps its size.
   if (!input.keepPlaces) {
-    const loops = findThreaded(meets, (4 * loopWidth * last) / total);
+    const own = meets.filter((m) => m.strand.own);
+    const loops = findThreaded(own, (4 * loopWidth * last) / total);
     threaded = new Set(loops.flatMap((loop) => loop.meets));
     for (const { from, to } of loops) {
       const edge = Math.min((1.5 * loopWidth * last) / total, (to - from) / 2 - 0.5);
@@ -1385,9 +1386,9 @@ function findTurns(meets: readonly Meet[]): Turn[] {
 }
 
 /** A loop of the rope pulled through another loop of it. */
-interface Threaded {
+export interface Threaded<M> {
   /** The crossings with both sides of the other loop. */
-  readonly meets: readonly Meet[];
+  readonly meets: readonly M[];
   /** The first and last point beyond the far side. */
   readonly from: number;
   readonly to: number;
@@ -1396,10 +1397,12 @@ interface Threaded {
 /**
  * Finds loops of a rope pulled through another loop of it: over one side of that loop and under
  * the other, or the other way round. In a tight knot, other crossings can come between those of
- * one side, so all within `size` points are compared.
+ * one side, so all within `size` points are compared. `own` are the rope's crossings with itself.
  */
-function findThreaded(meets: readonly Meet[], size: number): Threaded[] {
-  const own = meets.filter((m) => m.strand.own);
+export function findThreaded<M extends Pick<Meet, 'at' | 'with' | 'side' | 'under'>>(
+  own: readonly M[],
+  size: number,
+): Threaded<M>[] {
   // Either the later or the earlier part of the rope can be the loop pulled through.
   return [true, false].flatMap((isLater) => {
     const sorted = own
@@ -1436,7 +1439,7 @@ function isWithin(n: number, a: number, b: number): boolean {
 }
 
 /** Points on the flat map of the surface: across and up in turn. */
-function mapPoints(points: Float64Array, part: ShapePart): Float64Array {
+export function mapPoints(points: Float64Array, part: ShapePart): Float64Array {
   const map = new Float64Array((points.length / 3) * 2);
   for (let i = 0; i < points.length / 3; i++) {
     const { across, up } = part.toMap(read(points, i));
@@ -1447,7 +1450,12 @@ function mapPoints(points: Float64Array, part: ShapePart): Float64Array {
 }
 
 /** Which side of a piece of line a point is on, on the map: positive is left. */
-function sideOf(line: Float64Array, piece: number, points: Float64Array, index: number): number {
+export function sideOf(
+  line: Float64Array,
+  piece: number,
+  points: Float64Array,
+  index: number,
+): number {
   const x = line[piece * 2] as number;
   const y = line[piece * 2 + 1] as number;
   // The shorter way round.

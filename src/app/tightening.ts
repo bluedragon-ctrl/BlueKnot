@@ -34,7 +34,8 @@ export function connectTightening(
     const state = active.tightening.advance(SPEED * seconds);
     active.amount = state.amount;
     onState(state);
-    if (state.tight || (!active.held && active.amount >= CLICK)) stop();
+    const isEnough = !active.held && active.amount >= CLICK;
+    if (state.ready && (state.tight || isEnough)) stop();
     else requestAnimationFrame(step);
   };
 

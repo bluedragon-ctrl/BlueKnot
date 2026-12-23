@@ -1,0 +1,118 @@
+import type { Tie } from '../model/tie.ts';
+import type { ShapePart } from '../shapes/shape.ts';
+import type { LooseRope } from '../solver/looseRopes.ts';
+import type { StrandInput } from '../solver/ropes3d.ts';
+import { createPull3D, type PullState, type StrandState } from '../solver/tighten3d.ts';
+import type { WorkerReply, WorkerRequest } from './ropeWorker.ts';
+
+/** Where strands are after some rounds of pulling. */
+export interface Pulled {
+  readonly state: PullState;
+  readonly strands: readonly StrandState[];
+}
+
+export interface Pulling {
+  /** Asks for `more` rope, in centimetres, and returns the newest result there is, if any. */
+  advance(more: number): Pulled | undefined;
+  stop(): void;
+}
+
+/** Does the work that would hold up the picture. */
+export interface Calculator {
+  startPull(strands: readonly StrandInput[]): Pulling;
+  /**
+   * Works out all loose ropes of a tie, and hands over the results to remember. Returns a function
+   * that stops it. Without this, it is quick enough or nobody is waiting.
+   */
+  readonly solve?: (
+    tie: Tie,
+    onDone: (results: readonly (readonly [string, LooseRope])[]) => void,
+  ) => () => void;
+}
+
+/** The worker goes on for as long as one picture takes, within these limits, in milliseconds. */
+const BUDGET = { min: 12, max: 250 };
+/** Rounds in one go, when working beside the drawing is not possible. */
+const ROUNDS = 12;
+
+/** Everything in the same thread, for tests and tools. */
+export const calculateHere = (part: ShapePart): Calculator => ({
+  startPull(strands) {
+    const pull = createPull3D(strands, part);
+    return {
+      advance(more) {
+        let rounds = 0;
+        pull.pull({ amount: pull.state.amount + more }, () => ++rounds >= ROUNDS);
+        return { state: pull.state, strands: pull.strands() };
+      },
+      stop() {},
+    };
+  },
+});
+
+/** In a Web Worker, so that the picture never waits. `onError` is told when it breaks down. */
+export function calculateBeside(
+  shape: Tie['shape'],
+  onError: (message: string) => void,
+): Calculator {
+  let pulls = 0;
+  let worker: Worker | undefined;
+  let receive: ((reply: WorkerReply) => void) | undefined;
+  const ask = (request: WorkerRequest) => {
+    if (!worker) {
+      worker = new Worker(new URL('./ropeWorker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }: MessageEvent<WorkerReply>) => receive?.(data);
+      worker.onerror = (event) => onError(event.message);
+    }
+    worker.postMessage(request);
+  };
+  /** What it is working on is no longer needed. The next request starts a new one. */
+  const drop = () => {
+    worker?.terminate();
+    worker = undefined;
+    receive = undefined;
+  };
+  return {
+    startPull(strands) {
+      const id = ++pulls;
+      let last: Pulled | undefined;
+      let isWorking = false;
+      let wanted = 0;
+      let before = performance.now();
+      receive = (reply) => {
+        // An answer can still be on its way when the next pull starts.
+        if (reply.kind !== 'pulled' || reply.id !== id) return;
+        isWorking = false;
+        last = reply;
+      };
+      ask({ kind: 'take', shape, strands });
+      return {
+        advance(more) {
+          wanted += more;
+          // Asked once for each picture, so this is how long a picture takes.
+          const now = performance.now();
+          const budget = Math.min(Math.max(now - before, BUDGET.min), BUDGET.max);
+          before = now;
+          if (!isWorking && !last?.state.tight) {
+            ask({ kind: 'pull', id, amount: (last?.state.amount ?? 0) + wanted, budget });
+            isWorking = true;
+            wanted = 0;
+          }
+          return last;
+        },
+        stop() {
+          receive = undefined;
+        },
+      };
+    },
+    solve(tie, onDone) {
+      receive = (reply) => {
+        if (reply.kind !== 'solved') return;
+        receive = undefined;
+        onDone(reply.results);
+      };
+      ask({ kind: 'solve', tie });
+      return drop;
+    },
+  };
+}

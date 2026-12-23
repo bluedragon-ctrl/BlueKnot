@@ -1,9 +1,16 @@
-/** Says how strands in space are tied, only from where they are. Nothing about over and under is stored. */
-import { BACK, OBJECT, tiedBy, type Visit } from '../../src/app/knotIdentity.ts';
-import type { Vec3 } from '../../src/model/geometry.ts';
-import type { ShapePart } from '../../src/shapes/shape.ts';
-import { isRed } from './lift.ts';
-import type { StrandInput } from './solver.ts';
+/**
+ * Says how strands in space are tied, only from where they are. Nothing about over and under is
+ * stored. For tests and tools.
+ */
+
+import type { Vec3 } from '../model/geometry.ts';
+import type { ShapePart } from '../shapes/shape.ts';
+import type { StrandInput } from '../solver/ropes3d.ts';
+import { BACK, OBJECT, tiedBy, type Visit } from './knotIdentity.ts';
+import type { Scene } from './tying.ts';
+
+/** The rope being tied, not one that is there already. */
+export const isRed = ({ fixed, limit }: StrandInput) => !fixed && limit === undefined;
 
 export interface TiedStrands {
   /** The knot value of each red strand on its own: 3 for an overhand knot, 5 for a figure-eight. */
@@ -42,6 +49,17 @@ export function howStrandsAreTied(all: readonly StrandInput[], part: ShapePart):
     }),
     around: tiedBy(visits, loose, others).around,
   };
+}
+
+/** The same for the ropes on screen, from their centre lines. */
+export function howRopesAreTied({ flat }: Scene, part: ShapePart): TiedStrands {
+  const lines = flat.map(({ rope, points, along }) => ({
+    name: rope,
+    points,
+    thickness: 1,
+    fixed: !along,
+  }));
+  return howStrandsAreTied(lines, part);
 }
 
 /** Where the knot is: between the places where red strands cross each other, or blue ones if not. */

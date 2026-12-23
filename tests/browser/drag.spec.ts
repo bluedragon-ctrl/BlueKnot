@@ -203,7 +203,7 @@ test('tightens the loose rope while the button is held', async ({ page }, testIn
 
   const button = page.getByRole('button', { name: 'Tighten' });
   await button.click();
-  await expect.poll(amount).toBeGreaterThanOrEqual(2);
+  await expect.poll(amount, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
   // A click ends by itself, long before the rope is tight.
   await page.waitForTimeout(500);
   const [clicked, before] = [await amount(), await left()];
@@ -243,7 +243,7 @@ test('tightens the loose rope with the T key', async ({ page }, testInfo) => {
   await page.mouse.up();
 
   await page.keyboard.press('t');
-  await expect.poll(amount).toBeGreaterThanOrEqual(2);
+  await expect.poll(amount, { timeout: 60_000 }).toBeGreaterThanOrEqual(2);
   await page.waitForTimeout(500);
   expect(await amount()).toBeLessThan(5);
 

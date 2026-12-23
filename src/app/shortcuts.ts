@@ -7,6 +7,8 @@ export interface ShortcutsOptions {
   readonly mirror: HTMLInputElement;
   readonly pin: HTMLInputElement;
   readonly stop: HTMLInputElement;
+  /** Switches at once, so it is clicked and not only checked. */
+  readonly in3D: HTMLInputElement;
   readonly isReporting: () => boolean;
   /** A rope is held with the mouse. */
   readonly isHolding: () => boolean;
@@ -17,7 +19,7 @@ export interface ShortcutsOptions {
  * are handled where the rope is: dragging.ts, tightening.ts and reporting.ts.
  */
 export function connectShortcuts(options: ShortcutsOptions): void {
-  const { view, list, mirror, pin, stop, isReporting, isHolding } = options;
+  const { view, list, mirror, pin, stop, in3D, isReporting, isHolding } = options;
   window.addEventListener('keydown', (event) => {
     if (event.repeat || event.target instanceof HTMLTextAreaElement) return;
     // Taken as typed, because its key differs between keyboard layouts.
@@ -34,5 +36,6 @@ export function connectShortcuts(options: ShortcutsOptions): void {
     if (event.code === 'KeyM') mirror.checked = !mirror.checked;
     if (event.code === 'KeyO') stop.checked = !stop.checked;
     if (event.code === 'KeyP') pin.checked = !pin.checked;
+    if (event.code === 'Digit3' && !isHolding()) in3D.click();
   });
 }
