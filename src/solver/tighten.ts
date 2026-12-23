@@ -37,6 +37,12 @@ const TOUCHING = 1.1;
 /** The rope is tight when this many rounds shorten it by less than `TIGHT_GAIN`. */
 const TIGHT_ROUNDS = 80;
 const TIGHT_GAIN = 0.02;
+/** A held place moves this far in one round, in centimetres. */
+const DRAG_MOVE = 0.25;
+/** Ropes stop a held one with pushes this large. Smaller than its moves, and it would get across. */
+const DRAG_PUSH = 0.4;
+/** How much a round straightens the rope beside a held place, compared to tightening. */
+const DRAG_STRAIGHTEN = 0.3;
 
 export interface Tightened {
   readonly route: Route;
@@ -56,6 +62,14 @@ export interface Tightener {
   tightenTo(amount: number, maxRounds?: number): Tightened;
   /** Whether the rope lies snugly around something it is hooked on. */
   isTouching(): boolean;
+  /**
+   * Moves a point a little towards a target, instead of tightening. Rope within `reach`
+   * centimetres of it follows, and everything else stays. Returns false when a crossing would
+   * change in a way that is not allowed. Nothing has moved then.
+   */
+  drag(index: number, target: Vec3, reach: number): boolean;
+  /** How the rope lies now, also when it got longer. */
+  current(): Pick<Tightened, 'route' | 'crossings'>;
 }
 
 export interface TightenInput {
@@ -66,6 +80,8 @@ export interface TightenInput {
   readonly crossings: readonly Crossing[];
   /** Ropes that were there before. Only sections that the rope is hooked on give way. */
   readonly others: readonly RopeLine[];
+  /** Uses the places of the route as rope points, so that rope that does not move stays exactly. */
+  readonly keepPlaces?: boolean;
 }
 
 /** What the rope can touch: another rope, or its own earlier part. */
@@ -121,7 +137,11 @@ interface Place {
 export function createTightener(input: TightenInput): Tightener {
   const { network, part } = input;
   const spec = network.ropes.get(input.rope) as RopeSpec;
-  const { points, along } = resample(input.route, part, spec.thickness / 2);
+  const { points, along } = (input.keepPlaces ? placesAsPoints : resample)(
+    input.route,
+    part,
+    spec.thickness / 2,
+  );
   const count = points.length / 3;
   const last = count - 1;
   const lift = spec.thickness / 2;
@@ -164,7 +184,11 @@ export function createTightener(input: TightenInput): Tightener {
   const before = new Float64Array(points.length);
   const frozen = new Uint8Array(count);
   frozen[0] = frozen[last] = 1;
-  const isLoose = (i: number) => !frozen[i];
+  /** While dragging: how much each point follows the held one, from 0 to 1. */
+  let follows: Float64Array | undefined;
+  let maxPush = MAX_PUSH;
+  const isStill = (i: number) => frozen[i] === 1 || follows?.[i] === 0;
+  const isLoose = (i: number) => !isStill(i) && follows?.[i] !== 1;
 
   const measure = () => {
     for (let i = 1; i < count; i++) {
@@ -253,7 +277,7 @@ export function createTightener(input: TightenInput): Tightener {
   };
 
   const shift = (i: number, by: Vec3, amount: number) => {
-    if (i < 0 || i > last || frozen[i]) return;
+    if (i < 0 || i > last || isStill(i)) return;
     points[i * 3] = (points[i * 3] as number) + by.x * amount;
     points[i * 3 + 1] = (points[i * 3 + 1] as number) + by.y * amount;
     points[i * 3 + 2] = (points[i * 3 + 2] as number) + by.z * amount;
@@ -272,11 +296,11 @@ export function createTightener(input: TightenInput): Tightener {
     if (depth > 0) shift(i, part.normal(point), depth);
   };
 
-  const straighten = (round: number) => {
+  const straighten = (round: number, strength = 1) => {
     for (let n = 1; n < last; n++) {
       // Changing direction each round treats both ends alike.
       const i = round % 2 === 0 ? n : last - n;
-      if (frozen[i]) continue;
+      if (!isLoose(i)) continue;
       const a = read(points, i - 1);
       const p = read(points, i);
       const b = read(points, i + 1);
@@ -287,7 +311,8 @@ export function createTightener(input: TightenInput): Tightener {
       };
       const size = length(by);
       if (size === 0) continue;
-      shift(i, by, Math.min(OVERSHOOT, MAX_MOVE / size));
+      const share = strength * (follows?.[i] ?? 1);
+      shift(i, by, Math.min(OVERSHOOT, MAX_MOVE / size) * share);
       keepOutside(i);
     }
   };
@@ -317,8 +342,16 @@ export function createTightener(input: TightenInput): Tightener {
           const room = Math.min(Math.max((nearest * spacing) / strand.reach / 2 - 1, 0), 1);
           const missing = room * strand.reach - away;
           if (missing <= 0) continue;
-          const push = Math.min(missing, MAX_PUSH) * side;
-          if (strand.own) {
+          const push = Math.min(missing, maxPush) * side;
+          if (follows) {
+            // Only one of the two may be able to move, and has to go all the way then.
+            const mine = isStill(i) ? 0 : 1;
+            const theirs = strand.own && !(isStill(now.piece) && isStill(now.piece + 1)) ? 1 : 0;
+            if (mine + theirs === 0) continue;
+            const share = push / (mine + theirs);
+            shift(i, now.across, share);
+            if (theirs) shiftAt(k, now.across, -share);
+          } else if (strand.own) {
             shift(i, now.across, push / 2);
             shift(now.piece, now.across, (-push / 2) * (1 - now.t));
             shift(now.piece + 1, now.across, (-push / 2) * now.t);
@@ -492,7 +525,7 @@ export function createTightener(input: TightenInput): Tightener {
   };
 
   /** Follows each crossing into the next round. Returns those that vanished but may not. */
-  const follow = (old: readonly Meet[], locked: ReadonlySet<Meet>) => {
+  const followMeets = (old: readonly Meet[], locked: ReadonlySet<Meet>) => {
     const found = findMeets();
     const pairs = found
       .flatMap((now) => old.map((was) => ({ now, was, away: shiftBetween(now, was) })))
@@ -526,9 +559,10 @@ export function createTightener(input: TightenInput): Tightener {
       }
       fresh.set(now, partner ? (fresh.get(partner) as boolean) : under);
     }
-    const meets = found
-      .filter((now) => !grazing.has(now))
-      .map((now): Meet => ({ ...now, under: chosen.get(now) ?? fresh.get(now) ?? false }));
+    const known = found.filter((now) => !grazing.has(now));
+    const meets = known.map(
+      (now): Meet => ({ ...now, under: chosen.get(now) ?? fresh.get(now) ?? false }),
+    );
 
     const lost: Meet[] = [];
     const gone = old.filter((was) => !kept.has(was));
@@ -557,7 +591,11 @@ export function createTightener(input: TightenInput): Tightener {
       if (loop * spacing < 1.5 * stretch && !holds && !locked.has(was)) continue;
       lost.push(was);
     }
-    return { meets, lost };
+    return {
+      meets,
+      lost,
+      fresh: meets.filter((_, i) => fresh.has(known[i] as Omit<Meet, 'under'>)),
+    };
   };
 
   let total = measure();
@@ -623,18 +661,124 @@ export function createTightener(input: TightenInput): Tightener {
   let checkedLength = total;
   let tight = count < 3;
 
-  const work = () => {
-    round++;
-    before.set(points);
+  /** What holds the rope at the start of a round. */
+  const findHolds = () => {
     const turns = findTurns(meets);
     const free = turns.filter(({ first, second }) => first.under === second.under);
     const hooks = turns.filter(isHook);
-    holdHooks(hooks);
     const triangles = findTriangles(meets, (4 * width * last) / total);
     const locked = new Set([...hooks.flatMap((t) => [t.first, t.second]), ...triangles.flat()]);
     const sides = strands.map((strand) =>
       strand.near.map((list, i) => (list.length > 0 ? placesBeside(strand, i) : [])),
     );
+    return { free, hooks, triangles, locked, sides };
+  };
+
+  const roundOff = () => {
+    for (let n = 0; n < BENDS; n++) {
+      const backwards = (round + n) % 2 === 0;
+      keepRound(points, 0, last, radius, isLoose, MAX_PUSH, backwards);
+      spreadEvenly(points, 0, last, isLoose, backwards);
+    }
+    for (let i = 1; i < last; i++) keepOutside(i);
+  };
+
+  /** Follows the crossings after a round. Returns false when they could not be kept. */
+  const keepCrossings = (locked: ReadonlySet<Meet>): boolean => {
+    /** What went wrong. A held rope stops at others, but tightening may push it across them. */
+    const wrong = ({ lost, fresh }: ReturnType<typeof followMeets>) =>
+      follows ? [...lost, ...fresh] : lost;
+    total = measure();
+    let next = followMeets(meets, locked);
+    for (let attempt = 0; wrong(next).length > 0 && attempt < 3; attempt++) {
+      // Over and under never change. Rope that cannot keep them stays where it was.
+      for (const m of wrong(next)) {
+        for (const at of m.strand.own ? [m.at, m.with] : [m.at]) {
+          const reach = 3 * (attempt + 1);
+          const from = Math.max(1, Math.floor(at) - reach);
+          const to = Math.min(last - 1, Math.floor(at) + reach);
+          points.set(before.subarray(from * 3, (to + 1) * 3), from * 3);
+          frozen.fill(1, from, to + 1);
+        }
+        if (!m.strand.own && !follows) giving.undo(m.strand.points, m.with);
+      }
+      total = measure();
+      next = followMeets(meets, locked);
+    }
+    if (wrong(next).length > 0) {
+      points.set(before);
+      total = measure();
+      return false;
+    }
+    meets = next.meets;
+    return true;
+  };
+
+  /** Renews the list of close pairs when points have moved far enough. */
+  const refreshNear = () => {
+    let largest = 0;
+    for (let i = 0; i < points.length; i++) {
+      largest = Math.max(largest, Math.abs((points[i] as number) - (before[i] as number)));
+    }
+    moved += largest;
+    if (!follows) othersMoved += giving.moved();
+    if (moved + othersMoved > LIST_LASTS) {
+      findNear();
+      moved = 0;
+      othersMoved = 0;
+    }
+  };
+
+  const drag = (index: number, target: Vec3, reach: number): boolean => {
+    round++;
+    before.set(points);
+    const { free, hooks, triangles, locked, sides } = findHolds();
+    follows = new Float64Array(count);
+    maxPush = DRAG_PUSH;
+    for (let i = 1; i < last; i++) {
+      const away = Math.abs((travelled[i] as number) - (travelled[index] as number)) / reach;
+      if (away < 1) follows[i] = (1 - away * away) * (1 - away * away);
+    }
+
+    // The same way over the surface for every point, although it faces another way there.
+    const held = read(points, index);
+    const way = subtract(target, held);
+    const directions = (point: Vec3) => {
+      const out = part.normal(point);
+      const right = cross(UP, out);
+      return { right, up: cross(out, right) };
+    };
+    const own = directions(held);
+    const [right, up] = [dot(way, own.right), dot(way, own.up)];
+    const size = Math.sqrt(right * right + up * up);
+    const step = size > DRAG_MOVE ? DRAG_MOVE / size : 1;
+    for (let i = 1; i < last; i++) {
+      const share = (follows[i] as number) * step;
+      if (share === 0) continue;
+      const there = directions(read(points, i));
+      shift(i, there.right, right * share);
+      shift(i, there.up, up * share);
+    }
+
+    straighten(round, DRAG_STRAIGHTEN);
+    keepBeside(sides, meets, free);
+    keepClear(meets);
+    for (const triangle of triangles) keepLocked(triangle);
+    for (const hook of hooks) keepApart(hook);
+    for (const hook of hooks) keepHooked(hook);
+    roundOff();
+    const kept = keepCrossings(locked);
+    if (kept) refreshNear();
+    follows = undefined;
+    maxPush = MAX_PUSH;
+    return kept;
+  };
+
+  const work = () => {
+    round++;
+    before.set(points);
+    const { free, hooks, triangles, locked, sides } = findHolds();
+    holdHooks(hooks);
 
     straighten(round);
     giving.begin();
@@ -647,50 +791,14 @@ export function createTightener(input: TightenInput): Tightener {
     });
     // Whatever could not give way far enough stops the rope.
     for (const hook of hooks) keepHooked(hook);
-    for (let n = 0; n < BENDS; n++) {
-      const backwards = (round + n) % 2 === 0;
-      keepRound(points, 0, last, radius, isLoose, MAX_PUSH, backwards);
-      spreadEvenly(points, 0, last, isLoose, backwards);
-    }
-    for (let i = 1; i < last; i++) keepOutside(i);
+    roundOff();
 
-    total = measure();
-    let next = follow(meets, locked);
-    for (let attempt = 0; next.lost.length > 0 && attempt < 3; attempt++) {
-      // Over and under never change. Rope that cannot keep them stays where it was.
-      for (const m of next.lost) {
-        for (const at of m.strand.own ? [m.at, m.with] : [m.at]) {
-          const reach = 3 * (attempt + 1);
-          const from = Math.max(1, Math.floor(at) - reach);
-          const to = Math.min(last - 1, Math.floor(at) + reach);
-          points.set(before.subarray(from * 3, (to + 1) * 3), from * 3);
-          frozen.fill(1, from, to + 1);
-        }
-        if (!m.strand.own) giving.undo(m.strand.points, m.with);
-      }
-      total = measure();
-      next = follow(meets, locked);
-    }
-    if (next.lost.length > 0) {
-      points.set(before);
-      total = measure();
+    if (!keepCrossings(locked)) {
       // The other ropes may have moved on, but only the best result so far is shown.
       tight = true;
       return;
     }
-    meets = next.meets;
-
-    let largest = 0;
-    for (let i = 0; i < points.length; i++) {
-      largest = Math.max(largest, Math.abs((points[i] as number) - (before[i] as number)));
-    }
-    moved += largest;
-    othersMoved += giving.moved();
-    if (moved + othersMoved > LIST_LASTS) {
-      findNear();
-      moved = 0;
-      othersMoved = 0;
-    }
+    refreshNear();
     if (total < best.length) best = snapshot();
     if (round - checkedAt >= TIGHT_ROUNDS) {
       tight = checkedLength - best.length < TIGHT_GAIN;
@@ -699,7 +807,27 @@ export function createTightener(input: TightenInput): Tightener {
     }
   };
 
+  const asLoose = (own: Float64Array, found: readonly Meet[]) => {
+    const places = Array.from({ length: count }, (_, i) => part.toSurface(read(own, i)));
+    const end = input.route.path.at(-1) ?? input.route.start;
+    return {
+      route: { start: input.route.start, path: [...places.slice(1, -1), end] },
+      crossings: [
+        ...found.map(({ strand, at, with: other, under }) =>
+          strand.own
+            ? { rope: strand.rope, at, with: other, under }
+            : { rope: strand.rope, at, under },
+        ),
+        ...touching
+          .filter((c) => !found.some((m) => m.strand.rope === c.rope && last - m.at < SHIFT))
+          .map((c) => ({ ...c, at: last })),
+      ],
+    };
+  };
+
   return {
+    drag,
+    current: () => asLoose(points, meets),
     isTouching: () =>
       findTurns(meets).some((turn) => {
         const { strand } = turn.first;
@@ -709,20 +837,8 @@ export function createTightener(input: TightenInput): Tightener {
       }),
     tightenTo(amount, maxRounds = Number.POSITIVE_INFINITY) {
       for (let n = 0; n < maxRounds && !tight && start - best.length < amount; n++) work();
-      const places = Array.from({ length: count }, (_, i) => part.toSurface(read(best.points, i)));
-      const end = input.route.path.at(-1) ?? input.route.start;
       return {
-        route: { start: input.route.start, path: [...places.slice(1, -1), end] },
-        crossings: [
-          ...best.meets.map(({ strand, at, with: other, under }) =>
-            strand.own
-              ? { rope: strand.rope, at, with: other, under }
-              : { rope: strand.rope, at, under },
-          ),
-          ...touching
-            .filter((c) => !best.meets.some((m) => m.strand.rope === c.rope && last - m.at < SHIFT))
-            .map((c) => ({ ...c, at: last })),
-        ],
+        ...asLoose(best.points, best.meets),
         amount: start - best.length,
         tight,
         openings: best.openings,
@@ -775,6 +891,20 @@ export function pullEnd(input: TightenInput, added: number): Tightened {
     result = tightener.tightenTo(added, 1);
   }
   return result;
+}
+
+/** One point for each place of a route. */
+function placesAsPoints({ start, path }: Route, part: ShapePart, lift: number) {
+  const places = [start, ...path];
+  const points = new Float64Array(places.length * 3);
+  places.forEach((place, i) => {
+    const surface = part.toPoint(place);
+    const normal = part.normal(surface);
+    points[i * 3] = surface.x + normal.x * lift;
+    points[i * 3 + 1] = surface.y + normal.y * lift;
+    points[i * 3 + 2] = surface.z + normal.z * lift;
+  });
+  return { points, along: Float64Array.from(places, (_, i) => i) };
 }
 
 /** Spreads points evenly along a route. `along` gives each point's place on the old path. */

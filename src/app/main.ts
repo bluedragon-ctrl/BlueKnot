@@ -28,19 +28,21 @@ const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'web
 /** Says what to do now. Shown together with the graphics system in use. */
 function describeDrag(message: DragMessage): string {
   if (message.kind === 'idle') {
-    return 'Drag the yellow end to wrap, a blue rope between knots to pull, or elsewhere to rotate';
+    return 'Drag the yellow end to wrap, any other place on a rope to pull, or elsewhere to rotate';
   }
   if (message.kind === 'turning') {
     return message.hidden
       ? 'The held rope is out of sight. Hold Space again and turn it back into view'
       : 'Move to rotate the view, release Space to continue';
   }
-  const { taut, settled, wrap } = message.state;
+  const { taut, settled, wrap, part } = message.state;
   const parts = [
     wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
     wrap?.blocked && 'No room under a knot, going over',
     wrap && !wrap.blocked && (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
     wrap?.pulling && 'Pulling the blue rope',
+    part && `${Math.round(part.left)} cm of rope left`,
+    part?.stopped && 'Something is in the way',
     taut && 'Taut: no more rope',
     !settled && 'The ropes did not come to rest',
     'Hold Space to rotate, Esc to cancel',

@@ -6,9 +6,17 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.7.1. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.8.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
 
-**Waiting for the user's review of blue ropes giving way (0.7.0) and round bends (0.7.1).** To try:
+**Waiting for the user's review of moving the red rope (0.8.0).** To try:
+
+- Lay an overhand knot loosely, then drag the side of its loop to make it larger. The rest of the rope should stay.
+- Drag a turn up or down until it meets another turn. It stops there.
+- Drag a loop far out and back again in one go. Everything returns to how it was.
+- Tighten a little, open the loop again, then tighten fully. The knot must stay tied.
+- Judge how much rope follows the hand: `REACH` in `solver/movePart.ts`.
+
+**Also waiting: blue ropes giving way (0.7.0) and round bends (0.7.1).** To try:
 
 - Go over both blue ropes and back under them with Shift, then hold Tighten until the section is taut.
 - The same, but let go of Tighten while the section is still opening. Then drag the yellow end away: the section opens further, and more rope is laid once it is taut.
@@ -18,6 +26,9 @@ Version 0.7.1. Two doubled ropes with three knots lie on a cylinder. Sections be
 
 Known weak points:
 
+- Pushing red rope towards its nearby end curls it up, because the end does not move.
+- Where a pulled-out loop leaves the rest of the rope, the bends can look a little wavy.
+- Moving red rope never moves blue rope, even where it is hooked. Only tightening and dragging the end do.
 - Sections pulled by hand still look pointed where they are held. The bend is limited, but most pulls are gentler than the limit. A larger limit for looks is possible.
 - When two blue ropes are hooked together, both stop as soon as one of them is taut. With thick rope the other still has up to about 1.4 cm to spare.
 - A place the user pulled before tightening stays where it is, so a hook close to it can hardly open the section.
@@ -28,9 +39,20 @@ Known weak points:
 
 Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
 
-## Next: single ropes (0.8.0)
+## Next: pull a loop over or under (0.9.0)
 
-Start after the review. Choose for each rope whether it is single or doubled.
+Start after the review of 0.8.0. A moved part of the red rope passes over other ropes, or under them with Shift, as the end does. Needed for slipped knots, bows and chain-like ties.
+
+- [ ] Let a held part cross ropes in `solver/movePart.ts`. A loop pulled across a rope makes two new crossings, both over or both under. `drag` in `solver/tighten.ts` refuses them now, as `fresh` in `keepCrossings`.
+- [ ] Store the choice in the `move` step. Several ropes can be crossed in one drag, some over and some under. Each crossing keeps its choice, as for a wrap in `solver/crossings.ts`.
+- [ ] Decide how to still stop at a rope, which is useful for shaping. Proposed: crossing by default, as with the end.
+- [ ] A loop pulled through another loop of the red rope must hold when tightened. Test a slipped overhand knot at all thicknesses.
+
+**Stop for review.**
+
+## Then: single ropes (0.10.0)
+
+Choose for each rope whether it is single or doubled.
 
 - [ ] A control for the number of strands. Proposed: one switch for the blue ropes and one for the red rope, kept until reset. Changing it rebuilds the tie from its steps, like the thickness slider.
 - [ ] Knots, starting positions and room beside other ropes follow the number of strands. `ropeWidth` in `model/tie.ts` gives the width already. `createStartingTie` assumes doubled ropes.
@@ -107,6 +129,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.8.0: any part of the red rope can be moved, for example to open a loop. Where ropes cross, the one on top is taken
 - 0.7.1: ropes have a smallest bend radius, so doubled rope no longer folds and pinches. Tight knots are more reliable, as crossings of nearly parallel ropes are counted exactly
 - 0.7.0: a hooked rope pulls blue sections open, when tightened or dragged by its end. Crossings close to the end of a tightened rope, or against a knot, no longer change from under to over
 - 0.6.1: blue ropes pulled the same way no longer overlap, and no longer jump on release
