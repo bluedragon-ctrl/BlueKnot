@@ -6,22 +6,23 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.7.0. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.7.1. Two doubled ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Holding **Tighten** takes the slack out of it. Hooked around a blue section, it pulls that section open. The controls are described in `ARCHITECTURE.md`, section 8.
 
-**Waiting for the user's review of blue ropes giving way (0.7.0).** To try:
+**Waiting for the user's review of blue ropes giving way (0.7.0) and round bends (0.7.1).** To try:
 
 - Go over both blue ropes and back under them with Shift, then hold Tighten until the section is taut.
 - The same, but let go of Tighten while the section is still opening. Then drag the yellow end away: the section opens further, and more rope is laid once it is taut.
 - Turn back between the two blue ropes, so that only the nearer one is hooked.
 - Drag the yellow end back around the hook. The section closes.
+- Tie an overhand knot or a hitch by hand and tighten it. Bends stay round and strands no longer pinch. The middle of the knot still melts together.
 
 Known weak points:
 
-- The section has a sharp corner at the hook, like a direct pull.
+- Sections pulled by hand still look pointed where they are held. The bend is limited, but most pulls are gentler than the limit. A larger limit for looks is possible.
 - When two blue ropes are hooked together, both stop as soon as one of them is taut. With thick rope the other still has up to about 1.4 cm to spare.
 - A place the user pulled before tightening stays where it is, so a hook close to it can hardly open the section.
 - Pulling a hooked section by hand afterwards ignores the hook. The red rope stays, and only its height adapts.
-- Hand-tied knots stay visibly open, and look like broken beads from about 6 mm. The two reasons are under "Rope problems" below.
+- Hand-tied knots stay visibly open, and their strands cut into each other in the middle. The reason is under "Rope problems" below.
 - Where a hook is close to a blue knot, the knot stops it, so the rope keeps a corner there.
 - Each press starts from the rope as it lies, so several presses can get a little further than one.
 
@@ -46,9 +47,8 @@ Found in a review of the rope code. Not planned into a version yet.
    - [ ] Fix the height limit in `highestLifts`. It uses the first contact with each rope, often a glancing one, instead of the strongest. A trial kept all tests passing but improved the knots only a little.
    - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Decide this together with "Judge hand-tied knots". Proposed: swap in ready-made shapes for common knots.
    - [ ] Measure between the drawn strands in the stacking tests, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
-2. **Doubled rope looks lumpy in tight bends** (`strandPoints` in `render/rope.ts`). Each strand is the centre line moved sideways. Where the bend is tighter than that, the inner strand folds back on itself, in up to 15 pieces in one tight knot.
-   - [ ] Give ropes a smallest bend radius in the solver. This also rounds the sharp corner at a held point.
-   - [ ] Test at all three thicknesses that no strand folds back.
+   - The user finds this the weakest part of the look. Options, in the order proposed: a finishing step that pushes the strands of a knot apart in 3D, as an experiment first, or ready-made shapes for common knots.
+   - Asking for more room between crossings does not help. Tried with up to 2.5 times as much, before bends were limited.
 
 ## After that
 
@@ -62,7 +62,7 @@ Order may change after each review.
 2. **Judge hand-tied knots.** If they do not get tight enough, choose: recognise common knots and swap in a ready-made tight shape, or simulate ropes fully in 3D, which is much more work and may jitter.
 3. **Tune the feel.**
    - Let rope slide through the held point. Now it stays at the same place along the rope, so pulling up or down goes taut early.
-   - Round the sharp corner at the held point.
+   - Make the corner at the held point rounder than the rope needs, if it still looks too pointed.
    - Try softer following near the limit. Adjust the starting slack.
    - Decide between Space, the right button and automatic turning at the edge.
    - Click a crossing to swap over and under afterwards.
@@ -107,6 +107,7 @@ Order may change after each review.
 
 ## Done
 
+- 0.7.1: ropes have a smallest bend radius, so doubled rope no longer folds and pinches. Tight knots are more reliable, as crossings of nearly parallel ropes are counted exactly
 - 0.7.0: a hooked rope pulls blue sections open, when tightened or dragged by its end. Crossings close to the end of a tightened rope, or against a knot, no longer change from under to over
 - 0.6.1: blue ropes pulled the same way no longer overlap, and no longer jump on release
 - 0.6.0: tightening the loose rope. Ropes in tight hooks no longer lift off the surface

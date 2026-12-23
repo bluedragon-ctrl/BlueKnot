@@ -157,7 +157,8 @@ Locked nodes and sections are fixed. They still act as obstacles and attachment 
 1. Held points move towards their targets, but no further than their rope allows.
 2. The rest of each pulled section straightens towards the shortest path.
 3. Neighbouring ropes keep their stored left-to-right order, with room for both. The room is measured square to the rope, so steep ropes do not overlap.
-4. Everything is pushed out of the object.
+4. Bends that are too sharp are opened.
+5. Everything is pushed out of the object.
 
 Ropes that push each other could swing back and forth for ever, so after 50 rounds they take smaller and smaller steps. They count as settled when nothing has moved more than 0.05 mm in 50 rounds.
 
@@ -166,7 +167,7 @@ Current limits:
 - Nodes are fixed. Sliding knots, grip and tightness are not there yet.
 - When pulling by hand, only pulled sections move. A pulled rope stops at its neighbour instead of pushing it aside.
 - The held point stays at the same place along the rope, so rope does not slide through it.
-- There is no bend rule yet, so a pulled section has a sharp corner at the held point.
+- Rope points of these sections are 1 cm apart, so with thin rope a bend is still a corner between two pieces.
 
 **Wrapping** is geometric, in `src/solver/route.ts` and `stackRopes.ts`. The last 6 cm or so of a dragged rope swing freely. Rope further back stays where it was laid, as if it had full grip. Dragging back picks it up again. A wrapped rope lies on top of everything laid before it, including its own earlier turns, except at crossings stored as `under`. Whichever rope is on top is raised to rest on what is underneath. Nothing passes under a knot: there the rope goes over, and the app says so. A wrapped rope does not hold or push other ropes until it is tightened.
 
@@ -178,6 +179,9 @@ Current limits:
 - Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
 - Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too.
 - If a crossing would still get lost, the rope there goes back and stays fixed for the rest of that press. This makes it less tight, but never unties it.
+- No rope bends more sharply than three quarters of its width (`src/solver/bend.ts`). Beyond that, the inner strand of a doubled rope would fold back on itself. Pushing crowds rope points together, so they are spread evenly again in every round.
+- Crossings are found on a flat map of the surface (`toMap` of a shape), where every piece is compared in the same way. Ropes running almost along each other are then never counted as crossing once too often or too little, which could untie a knot. Extra pairs of crossings right beside a known one are ignored.
+- A small loop may disappear only when no other rope runs through it.
 - Hand-tied knots stay about one and a half rope widths open, because ropes lie in layers and every crossing needs its own place.
 
 **Giving way** is in `src/solver/givingWay.ts` and runs inside every round of tightening. When the rope is hooked on a section with slack, that section moves out of its way and straightens towards the knots.

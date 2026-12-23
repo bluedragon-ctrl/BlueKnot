@@ -79,6 +79,13 @@ export function createCylinder(radius: number, height: number): Cylinder {
       };
     },
 
+    toMap({ x, y, z }) {
+      // Goes around a square instead of the circle, which needs no angles.
+      const size = Math.abs(x) + Math.abs(z);
+      const turned = size > 0 ? (1 - z / size) / 4 : 0;
+      return { across: x < 0 ? 1 - turned : turned, up: y / height };
+    },
+
     lookAt(eye, direction) {
       // Seen from above, the side is a circle. Lines above or below it end up at the rim.
       const a = direction.x * direction.x + direction.z * direction.z;

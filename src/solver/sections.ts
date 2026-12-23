@@ -3,6 +3,7 @@ import type { Network } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
+import { keepRound } from './bend.ts';
 import type { RopeLine, SectionLine } from './layRopes.ts';
 
 /** Above 1 points overshoot a little, which straightens long sections in far fewer rounds. */
@@ -19,6 +20,8 @@ export interface ActiveSection {
   readonly points: Float64Array;
   readonly section: SectionLine;
   readonly lift: number;
+  /** The rope does not bend more sharply than this. */
+  readonly radius: number;
   /** Whether it can move. Its ends are tied and never do. */
   readonly pulled: boolean;
   /** The point held by a pull, or -1. */
@@ -88,6 +91,13 @@ export function straighten(
     move(points, i, toMiddle, size * OVERSHOOT > limit ? limit / size : OVERSHOOT);
     pushOut(points, i, lift, part);
   }
+}
+
+/** Rounds sharp bends. A held point stays, so the rope beside it makes way. */
+export function roundBends(own: ActiveSection, limit: number, backwards: boolean): void {
+  const { points, section, radius, heldIndex } = own;
+  const canMove = (i: number) => i !== heldIndex && isFree(own, i);
+  keepRound(points, section.first, section.last, radius, canMove, limit, backwards);
 }
 
 /** Rope rests on the surface but is never pulled onto it, so it can span hollows. */

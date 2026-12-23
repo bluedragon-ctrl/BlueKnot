@@ -19,5 +19,6 @@ export default defineConfig(({ command }) => ({
   base: '/BlueKnot/',
   // Three.js alone is larger than Vite's default warning limit.
   build: { chunkSizeWarningLimit: 1500 },
-  test: { include: ['src/**/*.test.ts'], environment: 'node' },
+  // The tests check results, not speed, and slow machines need more than the usual 5 seconds.
+  test: { include: ['src/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
 }));

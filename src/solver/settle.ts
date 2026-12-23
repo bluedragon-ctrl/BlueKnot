@@ -3,6 +3,7 @@ import type { Network } from '../model/network.ts';
 import type { Pull, RopeSpec } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { length } from '../shapes/vector.ts';
+import { bendRadius } from './bend.ts';
 import { pathLength, type RopeLine, type SectionLine } from './layRopes.ts';
 import {
   findNeighbours,
@@ -12,6 +13,7 @@ import {
   move,
   pushOut,
   read,
+  roundBends,
   straighten,
 } from './sections.ts';
 
@@ -36,6 +38,10 @@ const FOLLOW = 0.3;
 const FOLLOW_LIMIT = 0.5;
 /** Ropes push each other this often in a round, as each push can bring them closer elsewhere. */
 const PUSHES = 5;
+/** Sharp bends are opened this often in a round, from both ends in turn. */
+const BENDS = 4;
+/** Furthest a point moves at once to open a bend, in centimetres. */
+const MAX_BEND = 0.3;
 /** Ropes count as side by side when they are no more than this too close, in centimetres. */
 const CLOSE_ENOUGH = 1e-3;
 /**
@@ -75,13 +81,16 @@ export function settle(
   const result = lines.map((line) => ({ ...line, points: line.points.slice() }));
   const held = pulls.map((pull) => findHeld(result, network, part, pull));
   const sections = result.flatMap((line) => {
-    const lift = (network.ropes.get(line.rope) as RopeSpec).thickness / 2;
+    const rope = network.ropes.get(line.rope) as RopeSpec;
+    const lift = rope.thickness / 2;
+    const radius = bendRadius(rope);
     return line.sections.map((section) => {
       const own = held.find((h) => h.section === section);
       return {
         points: line.points,
         section,
         lift,
+        radius,
         pulled: own !== undefined,
         heldIndex: own?.index ?? -1,
       };
@@ -104,7 +113,10 @@ export function settle(
     // Held points find their place first; the rest of the rope then straightens towards them.
     for (const h of held) follow(h, part);
     for (const h of held) keepLength(h, part);
-    for (const section of active) straighten(section, part);
+    for (const section of active) {
+      straighten(section, part);
+      for (let n = 0; n < BENDS; n++) roundBends(section, MAX_BEND, n % 2 === 1);
+    }
     for (const pair of neighbours) keepSides(pair, part);
     for (let push = 0; push < PUSHES; push++) {
       const overlaps = neighbours.map((pair) => keepOrder(pair, part));

@@ -115,4 +115,15 @@ describe('looking at the surface', () => {
     expect(body.lookAt(eye, { x: 0, y: 1, z: -1 }).v).toBe(1);
     expect(body.lookAt(eye, { x: 0, y: -1, z: -1 }).v).toBe(0);
   });
+
+  it('maps points in order around and up, without a gap', () => {
+    const places = Array.from({ length: 40 }, (_, i) => i / 40);
+    const map = places.map((u) => cylinder.toMap(cylinder.toPoint({ part: 'body', u, v: 0.3 })));
+    map.forEach(({ across, up }, i) => {
+      expect(up).toBeCloseTo(map[0]?.up as number, 10);
+      if (i > 0) expect(across).toBeGreaterThan(map[i - 1]?.across as number);
+      expect(across).toBeGreaterThanOrEqual(0);
+      expect(across).toBeLessThan(1);
+    });
+  });
 });
