@@ -28,16 +28,16 @@ test('wraps the loose rope around several times, turning the view with Space', a
   let y = 157;
   for (let i = 0; i < 12; i++) {
     y += 12;
-    await page.mouse.move(590, y, { steps: 10 });
+    await page.mouse.move(590, y, { steps: 4 });
     await expect(status).toContainText('turns');
     // Turning the view leaves the rope where it is.
     await page.keyboard.down('Space');
     await expect(status).toContainText('release Space');
-    await page.mouse.move(410, y, { steps: 10 });
+    await page.mouse.move(410, y, { steps: 4 });
     await page.keyboard.up('Space');
     await expect(status).toContainText('Esc to cancel');
   }
-  await page.mouse.move(500, y + 5, { steps: 10 });
+  await page.mouse.move(500, y + 5, { steps: 4 });
   await expect.poll(() => turns(page)).toBeGreaterThan(2.5);
   await page.screenshot({ path: testInfo.outputPath('wrapped.png') });
   await page.mouse.up();
