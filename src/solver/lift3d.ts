@@ -413,10 +413,13 @@ function openingsOf(
       return { points: Float64Array.from(points), stays };
     });
     const { strands: space } = evenOut(joinedUp);
-    const moved = numbers.some((i) => {
-      const input = strands[loose + i] as StrandInput;
-      return hasMoved(input, states[loose + i] as StrandState);
-    });
+    // Only a finished result needs this, and it takes long enough to be left out of the others.
+    const moved =
+      tight !== undefined &&
+      numbers.some((i) => {
+        const input = strands[loose + i] as StrandInput;
+        return hasMoved(input, states[loose + i] as StrandState);
+      });
     const { thickness } = strands[loose + (numbers[0] as number)] as StrandInput;
     const red = strands[0] as StrandInput;
     const touching = (TOUCHING * (thickness + (red.growsTo?.thickness ?? red.thickness))) / 2;
