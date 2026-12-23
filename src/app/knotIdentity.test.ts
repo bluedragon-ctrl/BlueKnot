@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import {
+  asDrawn,
+  asTight,
   CLASSICAL,
   cylinder,
   HITCH,
@@ -8,11 +10,12 @@ import {
   type Place,
   START,
   startTying,
-  tighten,
   wrap,
   wrapAlong,
 } from './handTying.ts';
 import { howTied, isStillTied } from './knotIdentity.ts';
+import { howStrandsAreTied, isRed } from './strandIdentity.ts';
+import { strandsOnScreen } from './strandLooks.ts';
 
 const drawn = (places: readonly Place[], draw = wrapAlong) => {
   const tying = startTying(0.6);
@@ -65,13 +68,23 @@ it('notices a knot that came undone', () => {
 it.each(['figure-eight', 'cow hitch around the object', 'reef knot around the object'])(
   'keeps a %s through many short presses of Tighten',
   (name) => {
-    const { line, own } = CLASSICAL[name] as (typeof CLASSICAL)[string];
     const tying = startTying(1);
-    wrapAlong(tying, line);
-    const before = howTied(tying.scene, cylinder);
-    for (let press = 0; press < 200; press++) {
-      if (tighten(tying, 1, 2).tight) break;
-      expect(isStillTied(howTied(tying.scene, cylinder), before, own)).toBe(true);
+    wrapAlong(tying, (CLASSICAL[name] as (typeof CLASSICAL)[string]).line);
+    const before = asDrawn(tying);
+    let presses = 0;
+    for (let tight = false; !tight; presses++) {
+      const pull = tying.startTightening('P');
+      let state = pull.advance(2, 2);
+      while (!state.tight && !(state.ready && state.amount > 1.9)) state = pull.advance(2, 2);
+      pull.finish();
+      ({ tight } = state);
+      // The strands of a loose doubled rope can cross, so its centre line says little until then.
+      for (const strand of strandsOnScreen(tying.scene, cylinder).filter(isRed)) {
+        expect(howStrandsAreTied([strand], cylinder).own).toEqual(before.own);
+      }
     }
+    expect(presses).toBeGreaterThan(5);
+    expect(asTight(tying)).toEqual(before);
   },
+  60_000,
 );

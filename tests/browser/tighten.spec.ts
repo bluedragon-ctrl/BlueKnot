@@ -12,8 +12,6 @@ test('tightens in 3D, and works the ropes out again when a setting changes', asy
   await page.goto(`./${query}`);
   const status = page.locator('#status');
   await expect(status).toContainText(backend, { timeout: 60_000 });
-  const in3D = page.getByLabel('Ropes in 3D');
-  await expect(in3D).toBeChecked();
 
   // Over both blue ropes, and back under them.
   await page.mouse.move(546, 157);
@@ -40,11 +38,8 @@ test('tightens in 3D, and works the ropes out again when a setting changes', asy
   // Each choice is worked out from the same steps, in the worker where that takes long.
   await page.getByLabel('Rope thickness').fill('10');
   await isIdle();
-  await in3D.uncheck();
-  await isIdle();
   const before = await page.locator('canvas').screenshot();
-  await page.keyboard.press('3');
-  await expect(in3D).toBeChecked();
+  await page.getByLabel('Single red rope').check();
   await isIdle();
   await expect
     .poll(async () => (await page.locator('canvas').screenshot()).equals(before))

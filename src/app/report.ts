@@ -118,16 +118,7 @@ export function replayDrag(
 ): DragMoment[] {
   const thickness = drag.tie.ropes[0]?.thickness;
   if (thickness === undefined) return [];
-  const tying = createTying(
-    part,
-    thickness,
-    onChange,
-    userSteps(drag.tie),
-    strandChoice(drag.tie),
-    {
-      in3D: drag.tie.in3D ?? false,
-    },
-  );
+  const tying = createTying(part, thickness, onChange, userSteps(drag.tie), strandChoice(drag.tie));
   const held = tying.startDrag(drag.grip, drag.at, drag.mirror);
   const every = Math.ceil(drag.moves.length / MOST_MOMENTS);
   return drag.moves.flatMap(({ to, under, stop }, i) => {

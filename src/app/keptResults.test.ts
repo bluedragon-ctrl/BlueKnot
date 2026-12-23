@@ -28,7 +28,7 @@ function beside() {
 describe('ropes tightened in 3D', () => {
   it('are not worked out again for a thickness seen before', () => {
     const { calculator, answer, asked } = beside();
-    const tying = createTying(cylinder, 0.6, () => {}, [], undefined, { in3D: true, calculator });
+    const tying = createTying(cylinder, 0.6, () => {}, [], undefined, { calculator });
     tighten(tying, 5000, 5);
     const shown = copy(tying);
 

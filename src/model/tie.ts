@@ -6,8 +6,6 @@ export interface Tie {
   readonly version: 1;
   readonly shape: CylinderSpec;
   readonly ropes: readonly RopeSpec[];
-  /** Ropes are tightened as strands in space. Otherwise as lines on the surface with a height. */
-  readonly in3D?: boolean;
   readonly steps: readonly Step[];
 }
 
@@ -90,11 +88,6 @@ export interface WrapStep {
    * centimetres back.
    */
   readonly after?: number;
-  /**
-   * Only with `after`: centimetres taken out again after laying the path. Set when the end of a
-   * tight, hooked rope was dragged, which pulls what it is hooked on.
-   */
-  readonly tighten?: number;
 }
 
 /** Pulls slack out of the loose part of a rope. Its end stays where it is. */
@@ -102,14 +95,14 @@ export interface TightenStep {
   readonly id: string;
   readonly do: 'tighten';
   readonly rope: string;
-  /** Rope to take out, in centimetres. Less comes out if the rope gets tight before that. */
+  /** Rope that came out, in centimetres. Decides when to stop only where `rounds` is missing. */
   readonly amount: number;
   /**
-   * Only when done in 3D: for how long the rope was pulled, in rounds of the solver. Repeating as
-   * many gives exactly the same rope.
+   * For how long the rope was pulled, in rounds of the solver. Repeating as many gives exactly the
+   * same rope. Missing in problem reports from the older way of tightening, before 0.14.0.
    */
   readonly rounds?: number;
-  /** Only when done in 3D: pulled until nothing more came out, however long that takes. */
+  /** Pulled until nothing more came out, however long that takes. */
   readonly tight?: boolean;
 }
 

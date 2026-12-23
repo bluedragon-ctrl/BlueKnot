@@ -2,11 +2,11 @@ import type { SurfacePosition } from '../model/geometry.ts';
 import type { InSpace, LooseChange, Network, Opening, Pin, Section } from '../model/network.ts';
 import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
+import { SPACING } from './dragPart.ts';
 import type { RopeLine } from './layRopes.ts';
 import { stillInSpace } from './lift3d.ts';
 import { addPlaces, lengthBefore, movePart, placeAt } from './movePart.ts';
 import { distanceBetween, type Route } from './route.ts';
-import { createTightener, SPACING } from './tighten.ts';
 import { tighten3D } from './tighten3d.ts';
 
 /** How the loose part of a rope lies. */
@@ -17,7 +17,7 @@ export interface LooseRope {
   readonly openings?: readonly Opening[];
   /** Stretches that tightening leaves alone, in order and apart from each other. */
   readonly pins?: readonly Pin[];
-  /** Where its strands are, as far as it was tightened in 3D and not moved since. */
+  /** Where its strands are, as far as it was tightened and not moved since. */
   readonly space?: InSpace;
 }
 
@@ -67,14 +67,13 @@ export function rememberLooseRope(
   if (key) cache.set(key, loose);
 }
 
-/** Whether something has to be tightened in 3D first, which can take seconds. */
+/** Whether something has to be tightened first, which can take seconds. */
 export function needsPulling(network: Network, cache: LooseCache): boolean {
-  if (!network.in3D) return false;
   return network.sections.some((section) => {
     if (!section.route || !section.laidEnd) return false;
     const keys = cacheKeys(network, section);
     return section.changes?.some(
-      (change, i) => change.kind === 'tighten' && !change.fromEnd && !cache.has(keys[i] as string),
+      (change, i) => change.kind === 'tighten' && !cache.has(keys[i] as string),
     );
   });
 }
@@ -83,8 +82,8 @@ export function needsPulling(network: Network, cache: LooseCache): boolean {
 function cacheKeys(network: Network, section: Section): string[] {
   const { route, laidEnd, crossings, changes = [] } = section;
   const nodes = [...network.nodes.values()].filter((node) => node.id !== section.to);
-  const { ropes, in3D } = network;
-  let key = JSON.stringify([[...ropes.values()], in3D, nodes, route, laidEnd, crossings]);
+  const ropes = [...network.ropes.values()];
+  let key = JSON.stringify([ropes, nodes, route, laidEnd, crossings]);
   return changes.map((change) => {
     key += JSON.stringify(change);
     return key;
@@ -193,9 +192,7 @@ function carryOut(
   part: ShapePart,
   settledRopes: SettledRopes,
 ): LooseRope {
-  if (change.kind === 'tighten' && network.in3D) {
-    // Pulling the end does not pull other ropes in 3D yet. The next tightening does.
-    if (change.fromEnd) return before;
+  if (change.kind === 'tighten') {
     const { pulls, amount, rounds, tight } = change;
     const then = withLooseRope({ ...network, pulls }, rope, before);
     const until = tight ? {} : rounds === undefined ? { amount } : { rounds };
@@ -206,7 +203,7 @@ function carryOut(
 }
 
 function changeLaid(
-  change: LooseChange,
+  change: Exclude<LooseChange, { kind: 'tighten' }>,
   { route, crossings, openings = [], pins = [] }: LooseRope,
   rope: string,
   network: Network,
@@ -225,15 +222,11 @@ function changeLaid(
     const removed = nearestPin(pins, at);
     return { route, crossings, openings, pins: pins.filter((pin) => pin !== removed) };
   }
-  if (change.kind !== 'continue') {
+  if (change.kind === 'move') {
     const then = { ...network, pulls: change.pulls, openings };
     const others = settledRopes(then).filter((line) => !line.along);
     const input = { network: then, part, rope, route, crossings, pins, others };
-    if (change.kind === 'move') return movePart(input, change.at, change.to, change.passing);
-    const { amount, rounds, tight, fromEnd = false } = change;
-    // Tight in 3D means tight here as well, but not after the same length.
-    const wished = tight && rounds !== undefined ? Number.POSITIVE_INFINITY : amount;
-    return createTightener({ ...input, fromEnd }).tightenTo(wished);
+    return movePart(input, change.at, change.to, change.passing);
   }
   let kept = 0;
   let passed = 0;

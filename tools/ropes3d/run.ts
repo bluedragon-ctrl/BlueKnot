@@ -1,16 +1,17 @@
 /**
- * Ties classical knots as the app does, tightens them in both ways, and compares the results.
+ * Ties classical knots as the app does, tightens them, and measures the solver on the way.
  *
  *   npm run ropes3d                 all knots, about a minute
  *   npm run ropes3d -- "cow hitch"  one of them
- *   npm run ropes3d -- --pictures   also saves pictures in `docs/ropes3d`
+ *   npm run ropes3d -- --pictures   also saves pictures in `reports/ropes3d`
  *
- * The details go to `reports/ropes3d.json`.
+ * The details go to `reports/ropes3d.json`. The pictures in `docs/ropes3d` compare this with the older
+ * way of tightening, which is gone, so they cannot be made again.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
-import { CLASSICAL, cylinder, tighten, wrapAlong } from '../../src/app/knotRoutes.ts';
+import { CLASSICAL, cylinder, wrapAlong } from '../../src/app/knotRoutes.ts';
 import { howStrandsAreTied, isSame, middleOf } from '../../src/app/strandIdentity.ts';
 import { createTying } from '../../src/app/tying.ts';
 import { STRAND_CHOICES } from '../../src/model/startingTie.ts';
@@ -18,7 +19,7 @@ import { ROPE_THICKNESS } from '../../src/model/tie.ts';
 import type { StrandInput } from '../../src/solver/ropes3d.ts';
 import { createPull3D, MOST_ROUNDS } from '../../src/solver/tighten3d.ts';
 import { type Picture, savePictures } from '../knotPictures.ts';
-import { deepest, liftScene, sceneOf, sharpest, strandsOf } from './lift.ts';
+import { deepest, liftScene, sceneOf, sharpest } from './lift.ts';
 
 interface Case {
   readonly knot: string;
@@ -33,7 +34,6 @@ interface Look {
 }
 
 interface Result extends Case {
-  readonly today: Look;
   readonly now: Look;
   /** Deepest overlap at any time while tightening, looked at every 50 rounds. */
   readonly worst: number;
@@ -75,22 +75,18 @@ function measure({ knot, strands, thickness }: Case): Result {
     tied &&= isSame(howStrandsAreTied(seen, cylinder), before);
   }
   const { rounds, amount } = pull.state;
-  tighten(tying, 5000, 5);
-  const today = strandsOf(tying.scene, cylinder);
   const now = strandsAt();
   const look = (seen: StrandInput[]): Look => ({ overlap: deepest(seen), bend: sharpest(seen) });
   const what = `${strands} ${thickness * 10} mm`;
   return {
     ...{ knot, strands, thickness, worst, tied, rounds },
-    today: look(today),
     now: look(now),
     done: rounds < MOST_ROUNDS,
     seconds: time / 1000,
     out: amount,
     pictures: [
-      { label: `today, ${what}`, scene: tying.scene, around: tying.scene },
       {
-        label: `in 3D, ${what}`,
+        label: what,
         scene: sceneOf(now, tying.scene),
         around: middleOf(now, cylinder),
       },
@@ -133,10 +129,8 @@ function describe(knot: string, own: readonly Result[]): string {
     knot.padEnd(36),
     count((r) => r.tied).padEnd(7),
     count((r) => r.done).padEnd(7),
-    range((r) => r.today.overlap).padEnd(13),
     range((r) => r.now.overlap).padEnd(13),
     percent(Math.max(...own.map((r) => r.worst))).padEnd(7),
-    range((r) => r.today.bend, seconds).padEnd(9),
     range((r) => r.now.bend, seconds).padEnd(9),
     `${range((r) => r.seconds, seconds)} s`,
   ].join(' ');
@@ -162,9 +156,7 @@ if (isMainThread) {
   mkdirSync('reports', { recursive: true });
   const plain = results.map(({ pictures, ...rest }) => rest);
   writeFileSync('reports/ropes3d.json', JSON.stringify(plain));
-  console.log(
-    `${'knot'.padEnd(36)} tied    done    today         in 3D         worst   bends     in 3D     time`,
-  );
+  console.log(`${'knot'.padEnd(36)} tied    done    overlap       worst   bends     time`);
   for (const knot of knots) {
     console.log(
       describe(
@@ -182,7 +174,7 @@ if (isMainThread) {
       );
       return [knot, row] as const;
     });
-    await savePictures('docs/ropes3d', new Map(rows));
+    await savePictures('reports/ropes3d', new Map(rows));
   }
   console.log(`${results.length} cases in ${((performance.now() - started) / 1000).toFixed(0)} s`);
 } else {

@@ -4,6 +4,8 @@ import { ROPE_THICKNESS } from '../model/tie.ts';
 import { distanceBetween } from '../solver/route.ts';
 import {
   AROUND_BLUE,
+  asDrawn,
+  asTight,
   at,
   copy,
   crossings,
@@ -14,6 +16,7 @@ import {
   loose,
   ON_TOP,
   OVERHAND,
+  replayed,
   ropeUsed,
   START,
   strands,
@@ -83,9 +86,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
       const shown = copy(tying);
       drag.finish();
       expect(copy(tying)).toEqual(shown);
-      tying.setThickness(thickness === 1 ? 0.6 : 1);
-      tying.setThickness(thickness);
-      expect(copy(tying)).toEqual(shown);
+      expect(replayed(tying)).toEqual(shown);
     }
   });
 
@@ -154,8 +155,9 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     wrapping.finish();
     expect(loose(tying).route.path.slice(0, 40)).toEqual(moved.slice(0, 40));
     expect(crossings(tying)).toEqual(before);
+    const drawn = asDrawn(tying);
     expect(tighten(tying).amount).toBeGreaterThan(5);
-    expect(crossings(tying).sort()).toEqual([...before].sort());
+    expect(asTight(tying)).toEqual(drawn);
   });
 });
 

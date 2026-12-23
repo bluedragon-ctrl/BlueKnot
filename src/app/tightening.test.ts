@@ -5,11 +5,17 @@ import { distanceBetween } from '../solver/route.ts';
 import {
   crossings,
   cylinder,
+  DEEPEST,
   flat,
+  gap,
   HOOK,
+  line,
   loose,
   ON_TOP,
+  overlap,
   ropeUsed,
+  START,
+  strands,
   TOUCHING,
   tighten,
   toPoints,
@@ -26,8 +32,9 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const before = { used: ropeUsed(tying), route: loose(tying).route, rows: crossings(tying) };
     const state = tighten(tying);
     expect(state.tight).toBe(true);
-    expect(state.amount).toBeGreaterThan(3);
-    expect(before.used - ropeUsed(tying)).toBeGreaterThan(3);
+    // Counted from when the rope has its full thickness, by when it is a little shorter already.
+    expect(state.amount).toBeGreaterThan(1.5);
+    expect(before.used - ropeUsed(tying)).toBeGreaterThan(1.5);
     expect(state.turns).toBeCloseTo(2.5, 1);
     expect(loose(tying).route.start).toEqual(before.route.start);
     expect(loose(tying).route.path.at(-1)).toEqual(before.route.path.at(-1));
@@ -39,7 +46,8 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const tying = make(HOOK);
     const before = crossings(tying);
     tighten(tying);
-    expect(crossings(tying)).toEqual(before);
+    // Thin blue ropes can roll over each other and swap sides, so their order may change.
+    expect(crossings(tying).sort()).toEqual([...before].sort());
     expect(before).toEqual(['R over', 'L over', 'L under', 'R under']);
     // How far it reaches past the left blue rope, which gives way. Touching is 1.
     const blue = toPoints(flat(tying, 'L'));
@@ -63,12 +71,39 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     expect(ropeUsed(tying)).toBeLessThan(straight * 1.03);
   });
 
-  it('leaves the blue ropes where they were when nothing is hooked on them', () => {
+  it('hardly moves the blue ropes when nothing is hooked on them', () => {
     for (const places of [WRAP, ON_TOP]) {
       const tying = make(places);
       const blue = tying.scene.flat.slice(0, 2).map((l) => l.points);
       tighten(tying);
-      expect(tying.scene.flat.slice(0, 2).map((l) => l.points)).toEqual(blue);
+      // The red rope lies on them and pushes them a little, a doubled one on single blue ropes most.
+      tying.scene.flat.slice(0, 2).forEach(({ points }, i) => {
+        expect(gap(points, blue[i] as Float64Array)).toBeLessThan(0.35);
+      });
     }
+  });
+
+  it('lays partly overlapping turns side by side', () => {
+    // The second turn comes back half a rope's width below the first.
+    const drop = thickness / 80;
+    const tying = make([START, [-0.4, 0.8], [-1.4, 0.8 - drop], [-1.8, 0.8 - 1.5 * drop]]);
+    tighten(tying);
+    const points = toPoints(line(tying, 'P'));
+    let travelled = 0;
+    const along = points.map((p, i) => {
+      const q = points[Math.max(i - 1, 0)] as Vec3;
+      travelled += Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+      return travelled;
+    });
+    let nearest = Number.POSITIVE_INFINITY;
+    points.forEach((p, i) => {
+      points.forEach((q, k) => {
+        if ((along[i] as number) - (along[k] as number) < 40) return;
+        nearest = Math.min(nearest, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
+      });
+    });
+    // The strands of a doubled rope can lean a little, which brings the centre lines closer.
+    expect(nearest).toBeGreaterThan(strands.loose * thickness * 0.9);
+    expect(overlap(tying)).toBeLessThan(DEEPEST);
   });
 });

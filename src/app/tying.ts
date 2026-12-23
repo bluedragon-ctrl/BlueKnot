@@ -34,7 +34,6 @@ import { currentOpenings, settleNetwork, withOpenings } from '../solver/openings
 import type { Meeting } from '../solver/passing.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
-import { canPull, createTightener, pullEnd } from '../solver/tighten.ts';
 import { type Calculator, calculateHere, type Pulled } from './calculator.ts';
 
 /** What is on screen: the result of a tie's steps, possibly with an unfinished one. */
@@ -65,8 +64,6 @@ export interface DragState {
     readonly under: boolean;
     /** The rope should go under, but a knot is in the way. */
     readonly blocked: boolean;
-    /** The rope is tight and pulls a section it is hooked on. */
-    readonly pulling: boolean;
   };
   /** Only while moving a part of a loose rope. */
   readonly part?: {
@@ -127,15 +124,15 @@ export interface TightenState {
   readonly left: number;
   /** Nothing more can be taken out. */
   readonly tight: boolean;
-  /** Only in 3D: false while rope still makes room for its thickness. It is not a result yet. */
+  /** False while rope still makes room for its thickness. It is not a result yet. */
   readonly ready: boolean;
 }
 
 /** Pulling slack out of a loose rope, from pressing the button to letting go. */
 export interface Tightening {
   /**
-   * Takes out up to `amount` more, in centimetres, with a limited amount of work. In 3D, where the
-   * work runs ahead of what is shown, no more than `most` is taken out in all.
+   * Takes out up to `amount` more, in centimetres, with a limited amount of work. As the work runs
+   * ahead of what is shown, no more than `most` is taken out in all.
    */
   advance(amount: number, most?: number): TightenState;
   /** Stores the result as a step. */
@@ -150,8 +147,6 @@ export interface Tying {
   readonly lastDrag: DragRecord | undefined;
   /** A rope is being dragged or tightened, or the ropes are still being worked out. */
   readonly busy: boolean;
-  /** Tightens ropes as strands in space, and works everything out again from the steps. */
-  setIn3D(in3D: boolean): void;
   setThickness(thickness: number): void;
   /** Makes ropes single or doubled, and works everything out again from the steps. */
   setStrands(choice: Partial<StrandChoice>): void;
@@ -173,8 +168,6 @@ const FURTHEST = 0.45;
 const PIN_STEP = 2;
 /** A pin can be removed by clicking this close to it, in centimetres along the rope. */
 const PIN_REACH = 1;
-/** Rounds of tightening in one go, which keeps the picture moving on slow computers. */
-const TIGHTEN_ROUNDS = 12;
 
 /**
  * Works out how the ropes of a tie lie. Always starts from the laid ropes, also during a drag.
@@ -191,8 +184,6 @@ export function solveTie(tie: Tie, part: ShapePart, cache: LooseCache) {
 }
 
 export interface TyingOptions {
-  /** Tightens ropes as strands in space. */
-  readonly in3D?: boolean;
   /** Does the slow work. It is done here if missing. */
   readonly calculator?: Calculator;
   /** Told when ropes start to be worked out beside the drawing, and when that is done. */
@@ -206,9 +197,8 @@ export function createTying(
   onChange: (scene: Scene) => void,
   startSteps: readonly Step[] = [],
   startStrands = DOUBLED,
-  { in3D: startIn3D = false, calculator = calculateHere(part), onWork }: TyingOptions = {},
+  { calculator = calculateHere(part), onWork }: TyingOptions = {},
 ): Tying {
-  let in3D = startIn3D;
   let thickness = startThickness;
   let strands = startStrands;
   let steps = startSteps;
@@ -226,7 +216,7 @@ export function createTying(
 
   const tieWith = (extra: readonly Step[]): Tie => {
     const tie = createStartingTie(thickness, strands);
-    return { ...tie, in3D, steps: [...tie.steps, ...steps, ...extra] };
+    return { ...tie, steps: [...tie.steps, ...steps, ...extra] };
   };
   const solve = (extra: readonly Step[]) => solveTie(tieWith(extra), part, cache);
 
@@ -297,16 +287,9 @@ export function createTying(
     const isTightened = steps.some((s) => s.do === 'tighten' && s.rope === rope);
     // Such places are not stored, so the new path only says what comes after them.
     const isChanged = steps.some((s) => s.do !== 'wrap' && 'rope' in s && s.rope === rope);
-    // In 3D, only the button pulls. Dragging the end lays more rope.
-    const pulls =
-      !in3D &&
-      isTightened &&
-      canPull({ network: base, part, rope, ...old, others: others.filter((l) => !l.along) });
-    const oldLength = routeLength(part, old.route);
     let pins = old.pins ?? [];
     let wasUnder: boolean | undefined;
     let step: WrapStep | undefined;
-    let shownRope: LooseRope = old;
     return {
       grip,
       moveTo(target, under = false) {
@@ -348,36 +331,13 @@ export function createTying(
         step = isChanged
           ? continued(part, `u${nextId}`, rope, old.route, { path, crossings })
           : { id: `u${nextId}`, do: 'wrap', rope, path, crossings };
-        let shown: LooseRope = { route, crossings, openings, pins, space };
-        const added = routeLength(part, route) - oldLength;
-        let pulling = false;
-        if (pulls && openings.length > 0 && added > 0) {
-          const fixed = others.filter((line) => !line.along);
-          const pulled = pullEnd(
-            { network: base, part, rope, route, crossings, pins, others: fixed },
-            added,
-          );
-          if (pulled.amount > 0) {
-            shown = pulled;
-            step = { ...step, tighten: pulled.amount };
-            pulling = pulled.canGive;
-          }
-        }
-        shownRope = shown;
-        const network = withLooseRope(base, rope, shown);
-        const lying = shown.route === route ? flat : flatRopes(network, part, others);
-        show({ network, flat: lying, lines: stackRopes(network, part, lying) });
-        const left = Math.max(0, total - routeLength(part, shown.route));
-        const turns = routeTurns(shown.route);
-        const wrap = { turns, left, under, blocked: met.blocked, pulling };
+        const network = withLooseRope(base, rope, { route, crossings, openings, pins, space });
+        show({ network, flat, lines: stackRopes(network, part, flat) });
+        const left = Math.max(0, total - routeLength(part, route));
+        const wrap = { turns: routeTurns(route), left, under, blocked: met.blocked };
         return { taut: dragged.taut, settled: true, wrap };
       },
-      finish() {
-        if (step?.tighten !== undefined) {
-          rememberLooseRope(buildNetwork(tieWith([step])), rope, shownRope, cache);
-        }
-        commit(step);
-      },
+      finish: () => commit(step),
       cancel: rebuild,
     };
   };
@@ -509,7 +469,7 @@ export function createTying(
     if (!onlyRemove) commit({ id: `u${nextId}`, do: 'pin', rope, from: at, to: at });
   };
 
-  const startTightening3D = (rope: string): Tightening => {
+  const startTightening = (rope: string): Tightening => {
     const { network: base, flat } = scene;
     const total = base.ropes.get(rope)?.length ?? 0;
     const others = flat.filter((line) => !line.along);
@@ -550,44 +510,6 @@ export function createTying(
         // Repeating as many rounds gives the same result, which the tests check.
         const loose = lowerRopes(input, lifted, last.strands, true);
         rememberLooseRope(buildNetwork(tieWith([step])), rope, loose, cache);
-        commit(step);
-      },
-    };
-  };
-
-  const startTightening = (rope: string): Tightening => {
-    if (in3D) return startTightening3D(rope);
-    const { network: base, flat: others } = scene;
-    const total = base.ropes.get(rope)?.length ?? 0;
-    const fixed = others.filter((line) => !line.along);
-    const loose = looseRope(base, rope);
-    const tightener = createTightener({ network: base, part, rope, ...loose, others: fixed });
-    let amount = 0;
-    busy = true;
-    return {
-      advance(more) {
-        const next = tightener.tightenTo(amount + more, TIGHTEN_ROUNDS);
-        if (next.amount > amount) {
-          amount = next.amount;
-          const network = withLooseRope(base, rope, next);
-          const flat = flatRopes(network, part, others);
-          show({ network, flat, lines: stackRopes(network, part, flat) });
-        }
-        const { route, tight } = next;
-        const left = Math.max(0, total - routeLength(part, route));
-        return { amount, turns: routeTurns(route), left, tight, ready: true };
-      },
-      finish() {
-        busy = false;
-        if (amount === 0) return;
-        const step: Step = { id: `u${nextId}`, do: 'tighten', rope, amount };
-        // Working it out from the step gives the same result, which the tests check.
-        rememberLooseRope(
-          buildNetwork(tieWith([step])),
-          rope,
-          looseRope(scene.network, rope),
-          cache,
-        );
         commit(step);
       },
     };
@@ -636,11 +558,6 @@ export function createTying(
     setThickness(value) {
       thickness = value;
       forgetOthers();
-      rebuild();
-    },
-    setIn3D(value) {
-      in3D = value;
-      // Both results are kept, so that switching to and fro is quick.
       rebuild();
     },
     setStrands(choice) {

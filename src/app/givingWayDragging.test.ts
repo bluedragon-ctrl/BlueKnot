@@ -8,53 +8,34 @@ import {
   HOOK,
   loose,
   reach,
+  replayed,
   ropeUsed,
-  spare,
   tighten,
   tyingWith,
   type wrap,
 } from './handTying.ts';
-import type { Tying } from './tying.ts';
 
 type Places = Parameters<typeof wrap>[1];
-/** Hooked around both blue ropes, with an end that leaves the hook room to pull. */
+/** Hooked around both blue ropes, ending close to them. */
 const NEAR_END: Places = [...HOOK.slice(0, 5), [0.06, 0.45]];
 describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickness) => {
   const make = (places: Places) => tyingWith(thickness, places);
-  const replay = (tying: Tying) => {
-    tying.setThickness(thickness === 1 ? 0.6 : 1);
-    tying.setThickness(thickness);
-  };
 
-  it('pulls the section by the end of a hooked rope, then lays more rope', () => {
+  it('lays more rope when the end of a hooked rope is dragged on, and pulls nothing', () => {
     const tying = make(NEAR_END);
     const before = crossings(tying);
-    // Far enough to touch the blue ropes, but not to open them all the way.
-    for (let i = 0; i < 50 && spare(tying, 'L') > 3.7; i++) tighten(tying, 2);
+    tighten(tying);
     const [open, used] = [reach(tying, 'L'), ropeUsed(tying)];
-    expect(spare(tying, 'L')).toBeGreaterThan(1);
-
     const drag = tying.startDrag({ kind: 'end', rope: 'P' }, 1, false);
-    let first = drag.moveTo(at(0.06, 0.45));
-    // Far enough that any slack left in the red rope is gone, and the blue ones have to open.
-    for (let i = 1; i <= 15; i++) first = drag.moveTo(at(0.06 + i * 0.002, 0.45));
-    expect(first.wrap?.pulling).toBe(true);
-    expect(reach(tying, 'L')).toBeGreaterThan(open + 0.2);
-    // The rope does not get longer while it pulls.
-    expect(ropeUsed(tying)).toBeLessThan(used + 0.5);
-
-    let last = first;
-    for (let i = 16; i <= 60; i++) last = drag.moveTo(at(0.06 + i * 0.004, 0.45));
-    expect(last.wrap?.pulling).toBe(false);
-    expect(Math.min(spare(tying, 'L'), spare(tying, 'R'))).toBeLessThan(0.1);
+    for (let i = 1; i <= 60; i++) drag.moveTo(at(0.06 + i * 0.004, 0.45));
+    expect(reach(tying, 'L')).toBeCloseTo(open, 6);
     expect(ropeUsed(tying)).toBeGreaterThan(used + 5);
-    expect(crossings(tying)).toEqual(before);
-
+    // Thin blue ropes can roll over each other and swap sides, so their order may change.
+    expect(crossings(tying).sort()).toEqual([...before].sort());
     const shown = copy(tying);
     drag.finish();
     expect(copy(tying)).toEqual(shown);
-    replay(tying);
-    expect(copy(tying)).toEqual(shown);
+    expect(replayed(tying)).toEqual(shown);
   });
 
   it('closes the section when the hook is dragged back', () => {
@@ -71,8 +52,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const shown = copy(tying);
     drag.finish();
     expect(copy(tying)).toEqual(shown);
-    replay(tying);
-    expect(copy(tying)).toEqual(shown);
+    expect(replayed(tying)).toEqual(shown);
   });
 
   it('keeps under close to the end when a tightened rope is taken again', () => {

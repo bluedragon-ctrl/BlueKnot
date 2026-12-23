@@ -3,33 +3,32 @@ import { ROPE_THICKNESS } from '../model/tie.ts';
 import { inspectRopes } from '../solver/inspect.ts';
 import { distanceBetween } from '../solver/route.ts';
 import {
+  asDrawn,
+  asTight,
   at,
   copy,
   cylinder,
+  DEEPEST,
   HOOK,
   loose,
   OVERHAND,
+  overlap,
   type Place,
   reach,
+  replayed,
   ropeUsed,
   START,
   spare,
   strands,
   tighten,
+  tyingWith,
   wrap,
 } from './handTying.ts';
 import { howRopesAreTied, isRed } from './strandIdentity.ts';
-import { deepest, strandsOnScreen } from './strandLooks.ts';
+import { strandsOnScreen } from './strandLooks.ts';
 import { createTying, type DragState, type Tying } from './tying.ts';
 
-/** Strands may be this deep inside each other once tight, in parts of their thickness. */
-const DEEPEST = 0.1;
-
-function make(thickness: number, places: readonly Place[]): Tying {
-  const tying = createTying(cylinder, thickness, () => {}, [], strands, { in3D: true });
-  wrap(tying, places);
-  return tying;
-}
+const make = tyingWith;
 
 /** Moves the rope at the place nearest to the first point through the others. */
 function move(tying: Tying, ...points: readonly Place[]) {
@@ -51,25 +50,21 @@ function move(tying: Tying, ...points: readonly Place[]) {
   return state;
 }
 
-const overlap = (tying: Tying) => deepest(strandsOnScreen(tying.scene, cylinder));
 const own = (tying: Tying) => howRopesAreTied(tying.scene, cylinder).own;
 /** Furthest the red rope reaches to the right, in turns. */
 const furthest = (tying: Tying) =>
   Math.max(...loose(tying).route.path.map(({ u }) => (u > 0.8 ? u - 1 : u)));
 
-/** The steps alone give the same ropes, also after a detour. */
-function expectReplay(tying: Tying, thickness: number) {
-  const shown = copy(tying);
-  tying.setThickness(thickness === 1 ? 0.6 : 1);
-  tying.setThickness(thickness);
-  expect(copy(tying)).toEqual(shown);
+/** The steps alone give the same ropes. */
+function expectReplay(tying: Tying) {
+  expect(replayed(tying)).toEqual(copy(tying));
 }
 
 /** Thin rope takes many rounds. */
 const TIMEOUT = 150_000;
 
 describe.each(Object.entries(ROPE_THICKNESS))(
-  'in 3D at %s rope thickness',
+  'at %s rope thickness',
   {
     timeout: TIMEOUT,
   },
@@ -82,7 +77,7 @@ describe.each(Object.entries(ROPE_THICKNESS))(
       expect(overlap(tying)).toBeLessThan(DEEPEST);
       // Rope lengths are not strict, but blue rope must not get much longer either.
       expect(spare(tying, 'L')).toBeGreaterThan(-1);
-      expectReplay(tying, thickness);
+      expectReplay(tying);
       // The hand follows the rope back.
       const back = loose(tying).route.path.map(({ u, v }): Place => [u > 0.5 ? u - 1 : u, v]);
       wrap(tying, [...back.reverse().filter((_, i) => i % 3 === 0), START]);
@@ -107,7 +102,7 @@ describe.each(Object.entries(ROPE_THICKNESS))(
       tighten(tying, 5000, 5);
       expect(own(tying)).toEqual([3]);
       expect(overlap(tying)).toBeLessThan(DEEPEST);
-      expectReplay(tying, thickness);
+      expectReplay(tying);
     });
 
     it('goes on after a part was moved', () => {
@@ -118,17 +113,19 @@ describe.each(Object.entries(ROPE_THICKNESS))(
       expect(ropeUsed(tying)).toBeGreaterThan(used + 1);
       tighten(tying, 5000, 5);
       expect(ropeUsed(tying)).toBeLessThan(used + 1);
-      expectReplay(tying, thickness);
+      expectReplay(tying);
     });
 
     it('keeps the loop of a slipped knot, however often it is tightened', () => {
       const tying = make(thickness, [...OVERHAND.slice(0, 6), [0.05, 0.4], [-0.1, 0.32]]);
       move(tying, [0.07, 0.52], [0.27, 0.53, true], [0.52, 0.56]);
-      const before = furthest(tying);
+      const [before, drawn] = [furthest(tying), asDrawn(tying)];
       tighten(tying, 5000, 5);
       expect(furthest(tying)).toBeGreaterThan(before - 0.12);
+      expect(asTight(tying)).toEqual(drawn);
       tighten(tying, 5000, 5);
       expect(furthest(tying)).toBeGreaterThan(before - 0.12);
+      expect(asTight(tying)).toEqual(drawn);
       // The held loop keeps its bends as drawn, which can be pinched, so only other rope counts.
       const { overlaps } = inspectRopes(tying.scene.network, tying.scene.lines, cylinder);
       expect(Math.max(0, ...overlaps.map((o) => o.depth))).toBeLessThan(DEEPEST);
@@ -145,7 +142,7 @@ describe.each(Object.entries(ROPE_THICKNESS))(
         Math.min(...loose(tying).route.path.map((p) => distanceBetween(cylinder, p, pinned)));
       expect(near()).toBeLessThan(0.05);
       expect(loose(tying).pins).toHaveLength(1);
-      expectReplay(tying, thickness);
+      expectReplay(tying);
     });
 
     it('leaves blue rope that was pulled by hand where it is held', () => {
@@ -163,18 +160,14 @@ describe.each(Object.entries(ROPE_THICKNESS))(
   },
 );
 
-it('gives the same ropes however the work is divided, and switches between both ways', () => {
-  const [one, other] = [make(1, OVERHAND), make(1, OVERHAND)];
+it('gives the same ropes however the work is divided', () => {
+  const one = make(1, OVERHAND);
+  // As many rounds for each picture as in the tools.
+  const other = createTying(cylinder, 1, () => {}, [], strands);
+  wrap(other, OVERHAND);
   tighten(one, 5000, 5);
   tighten(other, 5000, 0.7);
   expect(copy(one)).toEqual(copy(other));
-
-  const shown = copy(one);
-  one.setIn3D(false);
-  expect(copy(one)).not.toEqual(shown);
-  expect(one.tie.in3D).toBe(false);
-  one.setIn3D(true);
-  expect(copy(one)).toEqual(shown);
   expect(strandsOnScreen(one.scene, cylinder).filter(isRed)).toHaveLength(strands.loose);
 });
 
@@ -186,5 +179,5 @@ it('takes out about as much as asked for, and the same again from the step', () 
   pull.finish();
   expect(state.tight).toBe(false);
   expect(state.amount).toBeLessThan(6);
-  expectReplay(tying, 1);
+  expectReplay(tying);
 });

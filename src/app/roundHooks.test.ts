@@ -1,13 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { BEND_SIZES, crossings, folds, HITCH, HOOK, tighten, tyingWith } from './handTying.ts';
+import {
+  asDrawn,
+  asTight,
+  BEND_SIZES,
+  cylinder,
+  DEEPEST,
+  HITCH,
+  HOOK,
+  highest,
+  overlap,
+  tighten,
+  tyingWith,
+} from './handTying.ts';
+import { isRed } from './strandIdentity.ts';
+import { sharpest, strandsOnScreen } from './strandLooks.ts';
 
-const summary = (list: string[]) => [...list].sort();
+/** The smallest radius of a bend, in thicknesses. Rope sharper than 0.5 would cut into itself. */
+const SHARPEST = 0.6;
 
 describe.each(BEND_SIZES)('at %s cm rope thickness', (thickness) => {
   it.each([
     ['hook', HOOK],
     ['hitch', HITCH],
-  ])('never folds a strand back in a tight %s, and keeps it tied', (_name, places) => {
+  ])('never unties or pinches a tight %s', (_name, places) => {
     // A little lower or higher changes how the ropes meet.
     for (const down of [0, 0.012]) {
       const moved = places.map(([u, v, under = false], i): (typeof places)[number] => [
@@ -16,10 +31,14 @@ describe.each(BEND_SIZES)('at %s cm rope thickness', (thickness) => {
         under,
       ]);
       const tying = tyingWith(thickness, moved);
-      const before = summary(crossings(tying));
-      tighten(tying);
-      expect(summary(crossings(tying))).toEqual(before);
-      for (const line of tying.scene.lines) expect(folds(line, thickness)).toBe(0);
+      const before = asDrawn(tying);
+      expect(tighten(tying, 5000, 5).amount).toBeGreaterThan(5);
+      expect(asTight(tying)).toEqual(before);
+      expect(overlap(tying)).toBeLessThan(DEEPEST);
+      const red = strandsOnScreen(tying.scene, cylinder).filter(isRed);
+      expect(sharpest(red)).toBeGreaterThan(SHARPEST);
+      // Nothing is pushed far off the object.
+      expect(highest(tying)).toBeLessThan(6.5 * thickness);
     }
   });
 });
