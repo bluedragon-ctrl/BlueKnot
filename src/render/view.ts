@@ -4,7 +4,14 @@ import type { Vec3 } from '../model/geometry.ts';
 import type { Network } from '../model/network.ts';
 import type { Cylinder } from '../shapes/cylinder.ts';
 import type { RopeLine } from '../solver/layRopes.ts';
-import { createHighlight, createKnots, createRope, disposeRopes, type Highlight } from './rope.ts';
+import {
+  createHighlight,
+  createKnots,
+  createMarker,
+  createRope,
+  disposeRopes,
+  type Highlight,
+} from './rope.ts';
 
 /** A place on screen, in pixels from the top left corner of the view. */
 export interface ScreenPoint {
@@ -21,6 +28,10 @@ export interface View {
   setRopes(network: Network, ropes: readonly RopeLine[]): void;
   /** Marks a stretch of rope, or nothing. */
   setHighlight(highlight: Highlight | null): void;
+  /** Puts a ring around a place, or removes it. */
+  setMarker(point: Vec3 | null): void;
+  /** What is on screen now, as a JPEG data URL. */
+  capture(): string;
   toScreen(point: Vec3): ScreenPoint;
   /** Whether a point on the surface is on the side facing the camera. */
   isFacing(point: Vec3): boolean;
@@ -41,6 +52,9 @@ export interface ViewOptions {
   /** Called when the graphics system stops, for example after a driver restart. */
   readonly onStopped: () => void;
 }
+
+/** Longer side of a captured picture, in pixels. */
+const LARGEST_PICTURE = 1600;
 
 /** Creates the 3D view inside `container` and keeps drawing it. */
 export async function createView(
@@ -135,6 +149,23 @@ export async function createView(
       draw('highlight', highlight, () =>
         createHighlight(current.network, line, highlight, cylinder),
       );
+    },
+    setMarker(point) {
+      if (point) draw('marker', point, () => createMarker(point, cylinder));
+      else remove('marker');
+    },
+    capture() {
+      // The picture is only readable right after drawing it.
+      renderer.render(scene, camera);
+      const { width, height } = renderer.domElement;
+      const scale = Math.min(1, LARGEST_PICTURE / Math.max(width, height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('No 2D canvas');
+      context.drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', 0.85);
     },
     toScreen(point) {
       camera.updateMatrixWorld();

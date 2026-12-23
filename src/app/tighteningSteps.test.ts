@@ -12,7 +12,7 @@ import {
   WRAP,
   wrap,
 } from './handTying.ts';
-import { createTying } from './tying.ts';
+import { createTying, solveTie } from './tying.ts';
 
 describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickness) => {
   const make = (places: Parameters<typeof wrap>[1]) => tyingWith(thickness, places);
@@ -36,6 +36,19 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
       while (done < amount) done = other.advance(amount - done).amount;
       other.finish();
       expect(fast.scene.lines).toEqual(shown);
+    }
+  });
+
+  it('gives the same when another browser rounds the last digits differently', () => {
+    for (const places of [WRAP, HOOK, HITCH]) {
+      const tying = make(places);
+      tighten(tying, 10);
+      const { tie, scene } = tying;
+      const steps = tie.steps.map((step) =>
+        step.do === 'tighten' ? { ...step, amount: step.amount + 1e-13 } : step,
+      );
+      const { lines } = solveTie({ ...tie, steps }, cylinder, new Map());
+      expect(lines).toEqual(scene.lines);
     }
   });
 

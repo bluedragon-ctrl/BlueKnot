@@ -44,6 +44,12 @@ const DRAG_PUSH = 0.4;
 /** How much a round straightens the rope beside a held place, compared to tightening. */
 const DRAG_STRAIGHTEN = 0.3;
 
+/**
+ * Rope lengths can differ by less than this between browsers, in centimetres. Without it, a stored
+ * amount can seem just out of reach, which costs a whole round more.
+ */
+const ROUNDING = 1e-9;
+
 export interface Tightened {
   readonly route: Route;
   readonly crossings: readonly Crossing[];
@@ -836,7 +842,8 @@ export function createTightener(input: TightenInput): Tightener {
         return furthest !== undefined && furthest.away < strand.reach * TOUCHING;
       }),
     tightenTo(amount, maxRounds = Number.POSITIVE_INFINITY) {
-      for (let n = 0; n < maxRounds && !tight && start - best.length < amount; n++) work();
+      const enough = amount - ROUNDING;
+      for (let n = 0; n < maxRounds && !tight && start - best.length < enough; n++) work();
       return {
         ...asLoose(best.points, best.meets),
         amount: start - best.length,

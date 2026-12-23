@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
+import type { Vec3 } from '../model/geometry.ts';
 import type { Network, NetworkNode } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import { wrapKnot } from '../shapes/knots.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import type { RopeLine } from '../solver/layRopes.ts';
+import { strandLines } from '../solver/strands.ts';
 
 const SIDES = 12;
 
@@ -12,6 +14,7 @@ const LOOSE_COLOUR = 0xa63d2f;
 const GRAB_COLOUR = 0xffc247;
 const UNDER_COLOUR = 0x35c2a5;
 const TAUT_COLOUR = 0xff5a36;
+const MARK_COLOUR = 0xff00c8;
 
 /** A stretch of rope that is, or can be, held by the user. */
 export interface Highlight {
@@ -74,6 +77,22 @@ export function createHighlight(
   return group;
 }
 
+/** A ring around a place on the surface, so that what is inside it stays visible. */
+export function createMarker(point: Vec3, part: ShapePart): THREE.Group {
+  const group = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(3.5, 0.2, 8, 48),
+    // Always on top, because ropes and the round surface would hide parts of it.
+    new THREE.MeshBasicMaterial({ color: MARK_COLOUR, depthTest: false, transparent: true }),
+  );
+  const { x, y, z } = part.normal(point);
+  ring.position.set(point.x, point.y, point.z);
+  ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(x, y, z));
+  ring.renderOrder = 1;
+  group.add(ring);
+  return group;
+}
+
 /** Draws all knots. */
 export function createKnots(network: Network, part: ShapePart): THREE.Group {
   const group = new THREE.Group();
@@ -102,24 +121,10 @@ function addStrands(
   part: ShapePart,
   material: THREE.Material,
 ): void {
-  for (let strand = 0; strand < rope.strands; strand++) {
-    const offset = (strand - (rope.strands - 1) / 2) * rope.thickness;
-    addStrand(group, strandPoints(line, offset, part), radius, material);
+  for (const strand of strandLines(line, rope, part)) {
+    const points = strand.map(({ x, y, z }) => new THREE.Vector3(x, y, z));
+    addStrand(group, points, radius, material);
   }
-}
-
-/** Moves the rope's centre line sideways along the surface to get one strand. */
-function strandPoints(line: RopeLine, offset: number, part: ShapePart): THREE.Vector3[] {
-  const centre = Array.from({ length: line.points.length / 3 }, (_, i) =>
-    new THREE.Vector3().fromArray(line.points, i * 3),
-  );
-  return centre.map((point, i) => {
-    const next = centre[Math.min(i + 1, centre.length - 1)] as THREE.Vector3;
-    const previous = centre[Math.max(i - 1, 0)] as THREE.Vector3;
-    const { x, y, z } = part.normal(point);
-    const sideways = new THREE.Vector3(x, y, z).cross(next.clone().sub(previous)).normalize();
-    return point.clone().addScaledVector(sideways, offset);
-  });
 }
 
 function addStrand(
