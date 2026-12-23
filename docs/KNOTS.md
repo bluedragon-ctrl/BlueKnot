@@ -1,6 +1,6 @@
 # Classical knots as a test of the engine
 
-Measured with version 0.12.2 on 23 December 2026. Repeat it with `npm run knots`, or `npm run knots -- --pictures` to renew the pictures as well.
+Measured with version 0.12.3 on 23 December 2026. Repeat it with `npm run knots`, or `npm run knots -- --pictures` to renew the pictures as well.
 
 Eleven knots were tied with the red rope and tightened twice. Each was tried at 4, 10 and 16 mm, with single and doubled ropes in all four combinations. That makes 12 cases for each knot and 132 in total.
 
@@ -65,7 +65,7 @@ Counting crossings is not enough to know whether a knot is still tied, as some c
 
 A munter hitch may lose one of its two crossings. That crossing can slide over both blue ropes until nothing is left in its loop, and the value stays the same without it. An earlier version of the check took this for a knot that came undone.
 
-## Why knots came undone before 0.12.2
+## Why knots came undone before 0.12.3
 
 - **Points were laid out anew with each press**, 0.75 cm apart. In a tight knot they are much closer together, so small loops were cut short and lost crossings before anything moved. Now all points are kept.
 - **Crossings at different places cancelled each other.** Two that vanish side by side mean that the rope slipped off. But any two that vanished at the same moment were taken for such a pair. This undid the reef knot and the cow hitch around the object.
