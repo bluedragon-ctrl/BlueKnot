@@ -2,7 +2,7 @@ import type { Vec3 } from '../model/geometry.ts';
 import type { Network } from '../model/network.ts';
 import { type Pull, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
-import { cross, length } from '../shapes/vector.ts';
+import { cross, length, subtract } from '../shapes/vector.ts';
 import { pathLength, type RopeLine, type SectionLine } from './layRopes.ts';
 
 export interface SettleResult {
@@ -26,6 +26,21 @@ const FOLLOW = 0.3;
 const FOLLOW_LIMIT = 0.5;
 /** Above 1 points overshoot a little, which straightens long sections in far fewer rounds. */
 const OVERSHOOT = 1.7;
+/** Ropes push each other this often in a round, as each push can bring them closer elsewhere. */
+const PUSHES = 5;
+/** Ropes count as side by side when they are no more than this too close, in centimetres. */
+const CLOSE_ENOUGH = 1e-3;
+/**
+ * Ropes pushing each other can swing back and forth for ever. From this round on they take
+ * smaller and smaller steps, until they rest.
+ */
+const CALM_FROM = 50;
+/**
+ * Their points keep trembling invisibly at sharp corners. They count as settled when no point has
+ * moved further than `TREMBLE` from where it was `CALM_ROUNDS` earlier, in centimetres.
+ */
+const CALM_ROUNDS = 50;
+const TREMBLE = 0.005;
 
 interface Held {
   readonly points: Float64Array;
@@ -85,7 +100,10 @@ export function settle(
   let rounds = 0;
   let moved = active.length === 0 ? 0 : Number.POSITIVE_INFINITY;
   const before = result.map((line) => line.points.slice());
-  while (moved > STILL && rounds < maxRounds) {
+  const earlier = result.map((line) => line.points.slice());
+  let touching = false;
+  let calm = false;
+  while (moved > STILL && !calm && rounds < maxRounds) {
     rounds++;
     before.forEach((copy, i) => {
       copy.set((result[i] as RopeLine).points);
@@ -94,15 +112,28 @@ export function settle(
     for (const h of held) follow(h, part);
     for (const h of held) keepLength(h, part);
     for (const section of active) straighten(section, part);
-    for (const pair of neighbours) keepOrder(pair, part);
+    for (const pair of neighbours) keepSides(pair, part);
+    for (let push = 0; push < PUSHES; push++) {
+      const overlaps = neighbours.map((pair) => keepOrder(pair, part));
+      const largest = Math.max(0, ...overlaps);
+      if (largest > 0) touching = true;
+      if (largest <= CLOSE_ENOUGH) break;
+    }
+    if (touching && rounds > CALM_FROM) shortenStep(before, result, CALM_FROM / rounds);
     // Last, so that a rope never ends up inside the object.
     for (const section of active) keepOutside(section, part);
     moved = largestMove(before, result);
+    if (touching && rounds % CALM_ROUNDS === 0) {
+      calm = largestMove(earlier, result) < TREMBLE;
+      earlier.forEach((copy, i) => {
+        copy.set((result[i] as RopeLine).points);
+      });
+    }
   }
 
   return {
     lines: result,
-    settled: moved <= STILL,
+    settled: moved <= STILL || calm,
     rounds,
     taut: held.flatMap((h, i) => (isTaut(h) ? [i] : [])),
   };
@@ -208,33 +239,143 @@ function keepOutside({ points, section, lift }: ActiveSection, part: ShapePart):
   for (let i = section.first + 1; i < section.last; i++) pushOut(points, i, lift, part);
 }
 
-/** Keeps neighbouring ropes in their stored left-to-right order, with room for both. */
-function keepOrder({ left, right, gap }: Neighbours, part: ShapePart): void {
+/**
+ * Keeps neighbouring ropes in their stored left-to-right order, with room for both.
+ *
+ * The room is measured square to the rope. Measured straight sideways, ropes would overlap where
+ * they run at an angle. Returns how much room was missing, in centimetres.
+ */
+function keepOrder({ left, right, gap }: Neighbours, part: ShapePart): number {
+  return Math.max(keepBeside(left, right, -1, gap, part), keepBeside(right, left, 1, gap, part));
+}
+
+/**
+ * Keeps matching points of two ropes in order, sideways across the line between the knots.
+ *
+ * Which side of a bent rope a point is on is only clear close to it. This rougher rule holds
+ * everywhere, so ropes that push hard against each other never swap sides.
+ */
+function keepSides({ left, right, gap }: Neighbours, part: ShapePart): void {
   const count = Math.min(
     left.section.last - left.section.first,
     right.section.last - right.section.first,
   );
-  // Towards the right, seen from outside with the ropes running from the first node to the last.
   const start = read(left.points, left.section.first);
-  const end = read(left.points, left.section.last);
-  const along = { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
-
+  const along = subtract(read(left.points, left.section.last), start);
   for (let i = 1; i < count; i++) {
     const l = left.section.first + i;
     const r = right.section.first + i;
     const a = read(left.points, l);
-    const b = read(right.points, r);
     const sideways = cross(part.normal(a), along);
     const size = length(sideways);
-    const between =
-      ((b.x - a.x) * sideways.x + (b.y - a.y) * sideways.y + (b.z - a.z) * sideways.z) / size;
-    const missing = gap - between;
+    const apart = subtract(read(right.points, r), a);
+    const missing =
+      gap - (apart.x * sideways.x + apart.y * sideways.y + apart.z * sideways.z) / size;
     if (missing <= 0) continue;
     // Only pulled ropes give way. If both are pulled, they share the correction.
     const share = left.pulled && right.pulled ? 0.5 : 1;
     if (left.pulled) move(left.points, l, sideways, (-missing * share) / size);
     if (right.pulled) move(right.points, r, sideways, (missing * share) / size);
   }
+}
+
+/** Keeps every point of a rope on its own side of the other rope: 1 is right, -1 is left. */
+function keepBeside(
+  own: ActiveSection,
+  other: ActiveSection,
+  side: 1 | -1,
+  gap: number,
+  part: ShapePart,
+): number {
+  let largest = 0;
+  for (let i = own.section.first; i <= own.section.last; i++) {
+    const { piece, t, across, away } = placeBeside(read(own.points, i), other, part);
+    const missing = gap - away * side;
+    if (missing <= 0) continue;
+    // Whatever can move shares the correction. Tied ends push the other rope away, but stay.
+    const mine = isFree(own, i) ? 1 : 0;
+    const first = isFree(other, piece) ? 1 - t : 0;
+    const second = isFree(other, piece + 1) ? t : 0;
+    const total = mine + first * first + second * second;
+    if (total === 0) continue;
+    largest = Math.max(largest, missing);
+    // The limit keeps a point that can hardly help from being thrown far away.
+    const push = (missing * side) / Math.max(total, 0.25);
+    if (mine) move(own.points, i, across, push);
+    if (first) move(other.points, piece, across, -push * first);
+    if (second) move(other.points, piece + 1, across, -push * second);
+  }
+  return largest;
+}
+
+/** Only pulled ropes give way, and only between their ends, which are tied. */
+function isFree({ pulled, section }: ActiveSection, index: number): boolean {
+  return pulled && index > section.first && index < section.last;
+}
+
+/** Where a rope passes closest to a point, looking down on the surface. */
+interface Beside {
+  /** The place lies between point `piece` and the next, `t` of the way. */
+  readonly piece: number;
+  readonly t: number;
+  /** Unit direction along the surface from the rope towards its right. */
+  readonly across: Vec3;
+  /** Distance from the rope, negative on its left. */
+  readonly away: number;
+}
+
+function placeBeside(point: Vec3, { points, section }: ActiveSection, part: ShapePart): Beside {
+  const normal = part.normal(point);
+  let nearest = Number.POSITIVE_INFINITY;
+  let piece = section.first;
+  let t = 0;
+  let from: Vec3 = { x: 0, y: 0, z: 0 };
+  // Written out in numbers, as this runs for every point of both ropes many times per round.
+  for (let k = section.first; k < section.last; k++) {
+    const i = k * 3;
+    const ax = points[i] as number;
+    const ay = points[i + 1] as number;
+    const az = points[i + 2] as number;
+    const bx = (points[i + 3] as number) - ax;
+    const by = (points[i + 4] as number) - ay;
+    const bz = (points[i + 5] as number) - az;
+    const px = point.x - ax;
+    const py = point.y - ay;
+    const pz = point.z - az;
+    const size = bx * bx + by * by + bz * bz;
+    const at = size > 0 ? Math.min(Math.max((px * bx + py * by + pz * bz) / size, 0), 1) : 0;
+    const x = px - bx * at;
+    const y = py - by * at;
+    const z = pz - bz * at;
+    const up = x * normal.x + y * normal.y + z * normal.z;
+    // Without the part that points away from the surface.
+    const distance = x * x + y * y + z * z - up * up;
+    if (distance >= nearest) continue;
+    nearest = distance;
+    piece = k;
+    t = at;
+    from = { x: x - normal.x * up, y: y - normal.y * up, z: z - normal.z * up };
+  }
+  nearest = length(from);
+
+  // At a corner, the pieces on both sides decide together which side the point is on.
+  const before = t === 0 ? Math.max(piece - 1, section.first) : piece;
+  const after = t === 1 ? Math.min(piece + 2, section.last) : piece + 1;
+  const right = cross(normal, subtract(read(points, after), read(points, before)));
+  const away = dot(from, right) < 0 ? -nearest : nearest;
+  // Away from the nearest place. On the rope itself there is no such direction.
+  const direction = nearest > 1e-6 ? from : right;
+  const size = nearest > 1e-6 ? away : length(right);
+  return {
+    piece,
+    t,
+    across: { x: direction.x / size, y: direction.y / size, z: direction.z / size },
+    away,
+  };
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
 /** Rope available and used on each side of the held point. */
@@ -275,6 +416,20 @@ function isTaut(held: Held): boolean {
   const { x, y, z } = held.target;
   const missing = length({ x: x - p.x, y: y - p.y, z: z - p.z });
   return missing > 0.01 && sides(held).some(({ spare }) => spare < 0.01);
+}
+
+/** Goes only part of the way from where the ropes were at the start of a round. */
+function shortenStep(
+  before: readonly Float64Array[],
+  after: readonly RopeLine[],
+  part: number,
+): void {
+  before.forEach((old, line) => {
+    const { points } = after[line] as RopeLine;
+    old.forEach((from, i) => {
+      points[i] = from + ((points[i] as number) - from) * part;
+    });
+  });
 }
 
 function largestMove(before: readonly Float64Array[], after: readonly RopeLine[]): number {

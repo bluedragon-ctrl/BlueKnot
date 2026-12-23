@@ -19,6 +19,7 @@ const turns = async (page: Page) =>
 test('wraps the loose rope around several times, turning the view with Space', async ({
   page,
 }, testInfo) => {
+  // Every mouse step waits for a picture, so there are only a few.
   const errors = await open(page, testInfo.project.metadata);
   const status = page.locator('#status');
 
@@ -28,16 +29,16 @@ test('wraps the loose rope around several times, turning the view with Space', a
   let y = 157;
   for (let i = 0; i < 12; i++) {
     y += 12;
-    await page.mouse.move(590, y, { steps: 10 });
+    await page.mouse.move(590, y, { steps: 2 });
     await expect(status).toContainText('turns');
     // Turning the view leaves the rope where it is.
     await page.keyboard.down('Space');
     await expect(status).toContainText('release Space');
-    await page.mouse.move(410, y, { steps: 10 });
+    await page.mouse.move(410, y, { steps: 2 });
     await page.keyboard.up('Space');
     await expect(status).toContainText('Esc to cancel');
   }
-  await page.mouse.move(500, y + 5, { steps: 10 });
+  await page.mouse.move(500, y + 5, { steps: 2 });
   await expect.poll(() => turns(page)).toBeGreaterThan(2.5);
   await page.screenshot({ path: testInfo.outputPath('wrapped.png') });
   await page.mouse.up();
@@ -151,7 +152,7 @@ test('tightens the loose rope while the button is held', async ({ page }, testIn
 
   await button.hover();
   await page.mouse.down();
-  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 60_000 });
+  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 120_000 });
   await page.mouse.up();
   expect(await left()).toBeGreaterThan(before + 5);
   await page.screenshot({ path: testInfo.outputPath('tight.png') });

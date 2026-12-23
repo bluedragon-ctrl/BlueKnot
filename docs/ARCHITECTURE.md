@@ -156,8 +156,10 @@ Locked nodes and sections are fixed. They still act as obstacles and attachment 
 
 1. Held points move towards their targets, but no further than their rope allows.
 2. The rest of each pulled section straightens towards the shortest path.
-3. Neighbouring ropes keep their stored left-to-right order.
+3. Neighbouring ropes keep their stored left-to-right order, with room for both. The room is measured square to the rope, so steep ropes do not overlap.
 4. Everything is pushed out of the object.
+
+Ropes that push each other could swing back and forth for ever, so after 50 rounds they take smaller and smaller steps. They count as settled when nothing has moved more than 0.05 mm in 50 rounds.
 
 Current limits:
 
@@ -180,13 +182,13 @@ Current limits:
 
 `src/solver/looseRopes.ts` runs these steps in order and returns the resulting route, so laying, stacking and dragging do not need to know about tightening.
 
-**Stacking** raises a rope gently where it passes over another, except where a third rope holds it down. In a tight knot, ropes can lie on each other in a circle. No height is right then, so each rope is limited to the height of everything directly below it, and ropes may cut into each other slightly.
+**Stacking** raises a rope gently where it passes over another, except where a third rope holds it down. In a tight knot, ropes can lie on each other in a circle. No height is right then, so each rope is limited to the height of everything directly below it. Ropes then cut into each other, in tight hand-tied knots so deeply that they almost coincide. See the backlog.
 
 If settling reaches the step limit, the result says `settled: false` and the UI shows it.
 
 ### From dragging to a finished step
 
-While dragging, the user sees the live result. On release of a pull, the app stores only the final target, not the mouse movement. The whole tie is then settled again from its laid ropes, so the result depends only on the steps.
+While dragging, the user sees the live result. For a pull, it is worked out from the laid ropes in every picture, the same way as after release. On release of a pull, the app stores only the final target, not the mouse movement. The whole tie is then settled again from its laid ropes, so the result depends only on the steps.
 
 For a wrap the route is the user's decision, so it is stored as places on the surface about 1.5 cm apart.
 

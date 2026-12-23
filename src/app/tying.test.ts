@@ -46,6 +46,23 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     expect(jump(shown, tying.scene)).toBeLessThan(0.01);
   });
 
+  it.each([
+    ['the same way', -0.07, -0.05],
+    ['into each other', 0.07, -0.07],
+  ])('does not jump when both ropes are pulled %s', (_name, left, right) => {
+    const tying = start();
+    for (const [rope, to] of [
+      ['L', left],
+      ['R', right],
+    ] as const) {
+      const drag = tying.startDrag({ ...section, rope }, 0.5, false);
+      for (let i = 1; i <= 10; i++) drag.moveTo(at((to * i) / 10, 0.625));
+      const shown = tying.scene;
+      drag.finish();
+      expect(jump(shown, tying.scene)).toBeLessThan(0.01);
+    }
+  });
+
   it('wraps in several drags and does not jump at all', () => {
     const tying = start();
     let turns = 0;
