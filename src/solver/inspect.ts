@@ -38,7 +38,7 @@ export interface Findings {
 /** Shallower overlaps are not visible, compared to the thickness of a strand. */
 const VISIBLE = 0.05;
 
-interface Strand {
+export interface Strand {
   readonly name: string;
   readonly points: readonly Vec3[];
   readonly thickness: number;
@@ -164,7 +164,7 @@ function asStrand(
 }
 
 /** The visible part of each knot, where it is drawn. The rest is inside the object. */
-function knotStrands(network: Network, part: ShapePart): Strand[] {
+export function knotStrands(network: Network, part: ShapePart): Strand[] {
   return [...network.nodes.values()].flatMap((node) => {
     if (node.kind !== 'knot') return [];
     const { thickness, half, centre } = knotSize(node, network, part);

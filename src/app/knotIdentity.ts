@@ -46,18 +46,28 @@ export interface Visit {
  * The object counts as a rope through its middle. It comes out at the top and lies over everything
  * along the back, so every full turn passes under it.
  */
-const OBJECT = 'object';
-const BACK = 0.5;
+export const OBJECT = 'object';
+export const BACK = 0.5;
 
 /** Calculations are whole numbers modulo a prime, so there is no rounding. */
 const PRIME = 1_000_003;
 /** Any different numbers would do. One for the loose rope, one for the object, then the others. */
-const WEIGHTS = [2, 7, 11, 23, 31];
+const WEIGHTS = [2, 7, 11, 23, 31, 43, 59, 71];
 
 export function howTied(scene: Scene, part: ShapePart): Tied {
   const visits = findVisits(scene, part);
   const loose = scene.flat.filter((line) => line.along).map((line) => line.rope);
-  const ropes = [...loose, OBJECT, ...scene.flat.filter((l) => !l.along).map((l) => l.rope)];
+  const others = scene.flat.filter((line) => !line.along).map((line) => line.rope);
+  return tiedBy(visits, loose, others);
+}
+
+/** The same from the crossings alone, in the order each rope passes them. */
+export function tiedBy(
+  visits: readonly Visit[],
+  loose: readonly string[],
+  others: readonly string[],
+): Tied {
+  const ropes = [...loose, OBJECT, ...others];
   const weight = new Map(ropes.map((rope, i) => [rope, WEIGHTS[i] as number]));
   const own = visits.filter((v) => loose.includes(v.rope) && loose.includes(v.other));
   return {
