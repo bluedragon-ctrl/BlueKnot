@@ -8,6 +8,7 @@ import type { Vec3 } from '../model/geometry.ts';
 import type { InSpace, Network, Opening, Pin, Section } from '../model/network.ts';
 import { type Crossing, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
+import { findThreaded, mapPoints, sideOf } from './dragPart.ts';
 import { knotStrands } from './inspect.ts';
 import { layRopes, type RopeLine, type SectionLine } from './layRopes.ts';
 import { withOpenings } from './openings.ts';
@@ -15,7 +16,6 @@ import { curve, DEFAULTS, lengthOf, resample, type StrandInput, spread } from '.
 import type { Route } from './route.ts';
 import { stackRopes } from './stackRopes.ts';
 import { strandLines } from './strands.ts';
-import { findThreaded, mapPoints, sideOf } from './tighten.ts';
 
 /**
  * Newly laid rope is this thin at first, in centimetres, as strands would often start inside each
@@ -29,6 +29,8 @@ const THIN = 0.2;
 const LAID_SPACING = DEFAULTS.spacing * 2 * THIN;
 /** Other browsers may place points differently by less than this, in centimetres. */
 const ROUNDING = 1e-9;
+/** A crossing this close to the end of the rope, in places, is the one that the end touched. */
+const AT_END = 8;
 /** Another rope closer than this, in thicknesses from centre to centre, is touched. */
 const TOUCHING = 1.4;
 /** Rope this many times further away than touching could still seem to lie on it. */
@@ -252,9 +254,11 @@ export function lowerRopes(
   const openings = openingsOf(network, lifted, states, isFinal ? { strands, first } : undefined);
   const loosePart = centre.slice(first * 3);
   const lines = isFinal ? withOpenings(others, openings).filter((o) => o.rope !== rope) : [];
+  const found = crossingsOf(part, rope, loosePart, lines);
+  const touched = isFinal ? touchedByEnd(old, path.length, found) : [];
   return {
     route: { start: begin, path },
-    crossings: crossingsOf(part, rope, loosePart, lines),
+    crossings: [...found, ...touched],
     openings,
     pins: pins.map(({ from, to }) => ({
       from: (marks[from] as number) - first,
@@ -310,7 +314,6 @@ function heldLoops(line: RopeLine, part: ShapePart, width: number): Range[] {
   const last = points.length / 3 - 1;
   const total = lengthOf(points, 0, last + 1);
   const own = meetings(points, points, part, true);
-  // The same as for ropes that are tightened as lines. See `findThreaded` there.
   const loops = findThreaded(own, (4 * width * last) / total);
   const edge = (1.5 * width * last) / total;
   return loops.flatMap(({ from, to }) => {
@@ -381,6 +384,21 @@ function crossingsOf(
     under,
   }));
   return [...others, ...own].sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Ropes that the end touches without crossing them. It can still come to cross them when it is
+ * dragged on, and goes over or under as the user chose. Where strands are does not tell that.
+ */
+function touchedByEnd(
+  { route = [], crossings = [] }: Section,
+  end: number,
+  found: readonly Crossing[],
+): Crossing[] {
+  return crossings
+    .filter((c) => c.with === undefined && c.at >= route.length + 1 - ROUNDING)
+    .filter((c) => !found.some(({ rope, at }) => rope === c.rope && end - at < AT_END))
+    .map((c) => ({ ...c, at: end }));
 }
 
 /** How the other ropes lie, for all sections that were touched or pushed away. */

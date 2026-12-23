@@ -6,7 +6,13 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.13.1. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** or T takes the slack out of it, except where it is pinned. It does so with real strands in 3D, unless "Ropes in 3D" is off. A click on the red rope pins that place, and with "Pin rope" on, dragging along it pins a stretch. Hooked around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.14.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** or T takes the slack out of it, except where it is pinned. It does so with real strands in 3D. A click on the red rope pins that place, and with "Pin rope" on, dragging along it pins a stretch. Tightened around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
+
+**Waiting for the user's review of tightening only in 3D (0.14.0).** To try:
+
+- The "Ropes in 3D" switch and the shortcut 3 are gone. Tightening looks and works as it did with the switch on.
+- Tighten a hook around the blue ropes, then drag the yellow end on. More rope is laid, and the blue ropes stay as they are.
+- Lay the end under the edge of a blue rope with Shift, without going across, and tighten. Take the end again without Shift: it stays under. Before, it went over.
 
 **Waiting for the user's review of fixes to tightening in 3D (0.13.1).** To try:
 
@@ -17,11 +23,11 @@ Version 0.13.1. Two ropes with three knots lie on a cylinder. Sections between k
 
 **Waiting for the user's review of tightening in 3D (0.13.0).** To try:
 
-- Tie any knot, also with 16 mm rope, and hold Tighten. Then switch "Ropes in 3D" off and on, or press 3. The same tie is worked out both ways.
+- Tie any knot, also with 16 mm rope, and hold Tighten.
 - Change the thickness or single and doubled ropes with a tight knot. "Working out the ropes" shows for a few seconds.
 - Hook the red rope around the blue ropes, tighten, and take the end back around. The blue ropes close again.
 - After tightening, lay more rope or move a part, and tighten again.
-- Judge how tight knots look, whether waiting for thin rope is bearable, and whether dragging the end should still pull the blue ropes. It does not in 3D.
+- Judge how tight knots look, and whether waiting for thin rope is bearable.
 
 Known weak points of tightening in 3D:
 
@@ -31,7 +37,11 @@ Known weak points of tightening in 3D:
 - The first second or so of a press shows the rope making room for itself, and nothing gets tighter yet.
 - Moving a part, or drawing, still uses the older way. Moved rope lies flat on the surface until the next press, so a tight knot opens where it is touched.
 - Sections of one blue rope do not push each other. A loose one can go through its neighbour right beside a knot, mostly with single blue ropes.
-- The held loop of a slipped knot, and pinned rope, keep their bends as drawn. These can be pinched.
+- A place the user pulled before tightening stays where it is, so a hook close to it can hardly open the section.
+- The held loop of a slipped knot, and pinned rope, keep their bends as drawn. These can be pinched. In a small loop of doubled 4 mm rope, strands were up to 77% inside each other. At 10 mm and thicker it was at most 10%.
+- Tightened a second time, a reef knot of single 4 mm red rope can get a bend as sharp as 0.47 thicknesses, and 0.42 after further presses. Below 0.5 it is pinched. The first press leaves it at 0.8 or more.
+- With 4 mm rope, a tightened hook can roll the two blue ropes over each other, so that they swap sides at that place. Nothing cuts in, and the knot is right.
+- Doubled 16 mm red rope hooked around one doubled blue rope, close under a knot, is drawn deep inside that knot. Tightening leaves it 54% in. It was the only one of 16 combinations. The test in `givingWay.test.ts` leaves it out.
 
 **Waiting for the user's review of knots that stay tied (0.12.3).** To try:
 
@@ -77,51 +87,42 @@ Known weak points of tightening in 3D:
 - When ropes merge or pass through each other, let go, press R, click the place and save. Then tell Claude that there is a new report.
 - For something seen only while dragging, let go or press Esc and report at once. The last drag is included.
 
-**Also waiting: blue ropes giving way (0.7.0) and round bends (0.7.1).** To try:
+Known weak points of drawing and moving:
 
-- Go over both blue ropes and back under them with Shift, then hold Tighten until the section is taut.
-- The same, but let go of Tighten while the section is still opening. Then drag the yellow end away: the section opens further, and more rope is laid once it is taut.
-- Turn back between the two blue ropes, so that only the nearer one is hooked.
-- Drag the yellow end back around the hook. The section closes.
-- Tie an overhand knot or a hitch by hand and tighten it. Bends stay round and strands no longer pinch. The middle of the knot still melts together.
-
-Known weak points:
-
-- With 4 mm rope, the first press of Tighten can stop too early around the blue ropes. A second one then took out another 1 to 12 cm in 7 of 132 cases.
 - Turns narrower than about 6 cm cannot be drawn with the yellow end, as the rope follows behind it and cuts corners.
 - A blue section taken close to a knot can be pulled past that knot, and then goes right through the next section. Blue ropes only stop at neighbours between the same two knots.
-- With 4 mm rope, a red rope tightened under the blue ones against a knot still cuts about 1 mm into them there. It can also touch the corner of the knot.
 - Pushing red rope towards its nearby end curls it up, because the end does not move. Moving back along straight rope picks it up instead, but not where another rope crosses it.
-- Pinning a single place inside a knot can leave a pinched bend right beside the pin when tightened. With 4 places tried in each of three knots, at four thicknesses, this happened in 4 of 48 cases with doubled ropes and 13 of 48 with single ones. More rounds of rounding, or a longer pin, only moved the pinch.
-- Tightening a pinned knot around the blue ropes can add a pair of crossings of the red rope with itself that mean nothing. This happened in 5 of 512 cases. None lost a crossing.
 - The last 6 cm of the red rope cannot be pinned with a click, as that is where its end is taken.
 - Taken right beside a place where the red rope crosses itself, a loop may not form with thick rope. The crossing slides past the hand instead. In tests with a small loop this happened in 2 of 24 cases, at 10 and 16 mm.
-- Loops of a single red rope thinner than 8 mm get no smaller than those of a doubled 4 mm rope. Its tight knots look a little loose.
-- Tightening a hitch can rarely add a pair of crossings that mean nothing, or let the rope slip off itself. In tests with single ropes in slightly different places this happened in about 1 of 100 cases, and never with doubled ropes.
-- A single rope can be pinched at a place or two in a tight overhand knot.
 - In tight knots, a pull can leave a pinched bend with 10 mm rope or thicker.
 - Pulling a loop out close to the corner of another loop, one side of it can slide around that corner. It is then not a slipped knot. Pull through the middle.
 - A loop pulled through another loop of the red rope is always held when tightening, also where real rope would slip.
 - A choice of over or under in one drag is remembered by its place along the other rope. After choosing much thicker rope, a pull can meet ropes it did not meet before, and stops there.
 - Where a pulled-out loop leaves the rest of the rope, the bends can look a little wavy.
-- Moving red rope never moves blue rope, even where it is hooked. Only tightening and dragging the end do.
+- Moving red rope, or dragging its end, never moves blue rope, even where it is hooked. Only tightening does.
 - Sections pulled by hand still look pointed where they are held. The bend is limited, but most pulls are gentler than the limit. A larger limit for looks is possible.
-- When two blue ropes are hooked together, both stop as soon as one of them is taut. With thick rope the other still has up to about 1.4 cm to spare.
-- A place the user pulled before tightening stays where it is, so a hook close to it can hardly open the section.
 - Pulling a hooked section by hand afterwards ignores the hook. The red rope stays, and only its height adapts.
-- Hand-tied knots stay visibly open, and their strands cut into each other in the middle. The reason is under "Rope problems" below.
-- Where a hook is close to a blue knot, the knot stops it, so the rope keeps a corner there.
-- Each press starts from the rope as it lies, so several presses can get a little further than one.
 
-Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, the tightening speed (25 cm per second, 2 cm for a click), and whether dragging the end should pull at all before the rope is tight.
+Detailed feedback on the feel is still open: Space or right button, Shift and Space together, following the hand, and the tightening speed (25 cm per second, 2 cm for a click).
+
+## Retiring the older way
+
+Decided by the user on 23 December 2026: ropes in 3D stay, and the older way goes, in two steps.
+
+1. [x] **Tightening works only in 3D** (0.14.0). The "Ropes in 3D" switch and the older tightening are gone, with dragging the end to pull blue ropes, which only the older way did. Tests tighten in 3D.
+2. [ ] **The rest goes once 3D has replaced it.**
+   - [ ] `dragPart.ts`, `movePart.ts` and `passing.ts`, when parts of the red rope are moved in 3D. That is the item under "Next".
+   - [ ] `settle.ts`, `sections.ts` and most of `stackRopes.ts`, when the blue ropes work in 3D too. Until then, stacking also says what is over and under where the 3D solver starts.
 
 ## Next: drag and move the red rope in 3D
 
-The second step of `ROPES3D.md`, after the review of the first. Now, only Tighten knows the third dimension. Moving a part lays rope flat again, so a tight knot opens where it is touched.
+The second step of `ROPES3D.md`, and the first part of what is left of the older way. Now, only Tighten knows the third dimension. Moving a part lays rope flat again, so a tight knot opens where it is touched.
 
 - [ ] Move a part with the 3D solver: the held place follows the mouse, rope close to it follows, and the rest stays. It has to work while holding, so in the worker. `Ropes.hold` keeps a point in place already. It has to be able to move it as well.
 - [ ] Crossing a rope by hand needs a choice of over or under, as now. The hand could lift the rope over, or push it under, before it goes on.
 - [ ] Decide how a tie describes such a drag. Repeating as many rounds, as for Tighten, needs the target of every round. Proposed: store only where the hand ended, and let the rope come to rest there from the start of the drag, as pulls do.
+- [ ] Let dragging the end pull hooked blue ropes again, if the user wants it. See the questions below.
+- [ ] Remove `dragPart.ts`, `movePart.ts` and `passing.ts`. `lift3d.ts` still uses `findThreaded`, `mapPoints` and `sideOf` from the first.
 - [ ] Lock a knot by itself once it is tight, so that the loop of a slipped knot needs no rule of its own. `Ropes.lock` works and is tested by `npm run ropes3d:locked`. Missing is when to lock and unlock, and a knot that can move as a whole.
 - [ ] Speed: doubled 4 mm rope. Skip rope that rests, and use fewer points where rope is straight. `ROPES3D.md` lists what to try. Looking for touching rope is still the largest part, then pushing it apart.
 - [ ] **Stop for review.**
@@ -135,23 +136,17 @@ Decided by the user:
 
 ## Rope problems
 
-Found in a review of the rope code. Not planned into a version yet. The first four should go away with ropes in 3D, so they are not worth fixing before. The first one already has, where ropes are tightened in 3D.
+Found in a review of the rope code. Not planned into a version yet. The first four should go away with ropes in 3D, so they are not worth fixing before.
 
-1. **Tight hand-tied knots sink into the ropes under them** (`stackRopes.ts`). To see it: tie an overhand knot around the blue ropes at 6 mm or thicker, and tighten. A hitch at 16 mm does it before tightening.
-   - [ ] Fix the height limit in `highestLifts`. It uses the first contact with each rope, often a glancing one, instead of the strongest. A trial kept all tests passing but improved the knots only a little.
-   - [ ] The main cause: ropes can lie on each other in a circle, and each point has only one height above the surface. Ropes in 3D solve it, see "Next".
-   - [ ] Measure between the drawn strands in the stacking tests, with `inspectRopes` in `solver/inspect.ts`, and include tight knots. They measure from centre lines on simple wraps now, so they miss this.
-   - The user finds this the weakest part of the look.
-   - All eleven classical knots do it, with single and doubled ropes. In 82 of 132 cases, a crossing is even drawn in the wrong order. See `KNOTS.md`.
-   - Before tightening, cow and munter hitches of doubled 16 mm rope are drawn with the red rope right through a blue one. The first press in 3D puts that right.
-   - A hitch of a doubled red rope around single blue ropes also does it, at 10 and 16 mm.
-   - Asking for more room between crossings does not help. Tried with up to 2.5 times as much, before bends were limited.
+1. **Knots that are drawn but not tightened yet can sink into the ropes under them** (`stackRopes.ts`). Tight ones no longer do, as they are worked out in 3D.
+   - The cause: ropes can lie on each other in a circle, and each point has only one height above the surface.
+   - Cow and munter hitches of doubled 16 mm rope are drawn with the red rope right through a blue one. The first press of Tighten puts that right.
 
 2. **Blue sections pass through each other around a knot** (`findNeighbours` in `sections.ts`). To see it: with 6 mm rope, take the left rope just above the middle knot and pull it down past the knot. Up to 99% of a strand overlapped in tests, at 4 to 10 mm.
    - [ ] Stop a pulled section at the knots at its ends, and at the sections beyond them.
 3. **A choice of under ends too early on a shallow crossing** (`SAME_CROSSING` in `stackRopes.ts`). It counts for 10 places along the path. A doubled 16 mm rope crossing under itself at about 20 degrees lies over again further along, and cuts in by 70%.
    - [ ] Follow each contact from its crossing instead. Only removing the limit was tried, and caused other overlaps.
-4. **A long diagonal drag of a part of the red rope starts in the wrong direction** (`drag` in `tighten.ts`). It goes straight through the object instead of around it: at 61 degrees instead of 23, for 38 cm around and 16 cm up. Not tested: whether it then crosses ropes that the mouse never passed.
+4. **A long diagonal drag of a part of the red rope starts in the wrong direction** (`drag` in `dragPart.ts`). It goes straight through the object instead of around it: at 61 degrees instead of 23, for 38 cm around and 16 cm up. Not tested: whether it then crosses ropes that the mouse never passed.
    - [ ] Take the direction along the surface.
 5. **Moving a part uses angle functions between solver rounds** (`movePart.ts`), against the rules for the code. Tried with simulated rounding differences, 48 cases stayed the same, so this is not urgent.
 
@@ -196,8 +191,7 @@ Order may change after each review.
 
 - How should rope be drawn through free space? Proposed: from surface to surface or to a hook, and the solver pulls it straight in between.
 - When should a knot lock: by itself once it is tight, or when the user says so?
-- Should dragging the end pull hooked blue ropes in 3D as well, as it does in the older way?
-- When can the older way of tightening be removed?
+- Should dragging the end pull hooked blue ropes in 3D as well? It did until 0.14.0, in the older way.
 - Should Reset keep the choice of single or doubled ropes, like the thickness?
 - Default rope thickness: 6 mm now, about 10 mm suggested.
 - Rope colour: blue for contrast now. Natural jute instead?
@@ -207,7 +201,7 @@ Order may change after each review.
 
 ## Keyboard shortcuts
 
-T tightens, 3 switches ropes in 3D, M mirrors pulls, O stops at ropes, P pins, H returns to the starting view, R reports a problem, and ? or the Shortcuts button lists them all. Ideas for later:
+T tightens, M mirrors pulls, O stops at ropes, P pins, H returns to the starting view, R reports a problem, and ? or the Shortcuts button lists them all. Ideas for later:
 
 - With their features: Ctrl+Z and Ctrl+Y for undo and redo, Ctrl+S for save, S for "Single strand", N for a new rope. Read Z and Y from the letter typed, not the key's position, as Czech and German keyboards swap them.
 - Left out on purpose: Reset, which would wipe everything with one key while there is no undo, and the thickness and single rope switches, which are rarely used.
@@ -216,6 +210,7 @@ T tightens, 3 switches ropes in 3D, M mirrors pulls, O stops at ropes, P pins, H
 
 - Pulling two neighbouring blue ropes hard into each other is slow, up to about 0.3 seconds for each picture, and sometimes says that the ropes did not come to rest.
 - With thin rope, blue ropes pulled steeply the same way still overlap by up to about 5% at a corner, as rope points are 1 cm apart.
+- After tightening a hook, pulling a blue section by hand until it is taut can say that the ropes did not come to rest. It does with 4 mm rope, and with 10 mm single blue ropes under a doubled red one.
 - The rope thickness is not remembered after a reload.
 - The "graphics system stopped" message has never been triggered in a test.
 - Not tested yet: Firefox, Safari, touch, pen.
@@ -226,13 +221,15 @@ T tightens, 3 switches ropes in 3D, M mirrors pulls, O stops at ropes, P pins, H
 ## Good to know
 
 - Run all at once on the development computer, one or two WebGPU browser tests can run out of time, different ones each time. All pass with `npm run test:browser -- --workers=3`. It was the same before 0.13.1. GitHub runs them one by one.
-- The longest test files set how long testing takes: the 3D tightening and classical knot ones. Splitting them into more files should shorten it. Not measured.
-- Most tests of tightening use the older way, with "Ropes in 3D" off, while the app starts with it on. The older classical knot tests repeat the 3D ones, about a fifth of all test computing. Decide with the question of when to remove the older way.
+- The longest test files set how long testing takes. The longest now is `pinnedStretches.test.ts`, then `tightening3D.test.ts`.
+- A tight knot can have more or fewer crossings than it was drawn with, without being another knot. Tests compare `asDrawn` with `asTight` instead of counting. The end of the rope has to lie clear of other ropes for that.
+- Problem reports made with the older way of tightening replay in 3D, so they differ. `npm run report` says so.
 - GitHub's test machines have no graphics card. WebGPU tests run on Windows and WebGL 2 tests on Linux, because only those combinations work there.
 - If the local app stays empty after a change to `vite.config.ts`, restart the dev server.
 
 ## Done
 
+- 0.14.0: ropes are tightened only in 3D. The older way is gone, with its switch and with pulling the blue ropes by the end of the red one. The end of a tightened rope that lies under the edge of another one stays under it when taken again
 - 0.13.1: a review of the 3D ropes. Single blue ropes are no longer flung across the object when a doubled red rope is tightened, and blue rope keeps its length. Thin knots tighten about twice as fast
 - 0.13.0: Tighten works with real strands in 3D. Knots close without cutting into themselves, and blue ropes give way by themselves. The "Ropes in 3D" switch, or 3, goes back to the older way
 - No new version: an experiment with ropes as real strands in 3D, with `npm run ropes3d`. Results in `ROPES3D.md`

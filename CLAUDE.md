@@ -32,8 +32,8 @@ Needs Node 26. Run `npm install` once first.
 | `npm run check` | Type check, lint and format check |
 | `npm run format` | Fix formatting |
 | `npm run report` | Replay the newest problem report in Downloads, or `-- <file>` |
-| `npm run knots` | Tie, tighten and measure classical knots, about a minute. `-- --pictures` renews `docs/knots` |
-| `npm run ropes3d` | The same with ropes as strands in 3D, about three minutes. See `docs/ROPES3D.md` |
+| `npm run knots` | Tie classical knots, tighten them twice and check the result. `-- --pictures` saves pictures in `reports/knots` |
+| `npm run ropes3d` | Tighten the same knots once and measure the 3D solver on the way. See `docs/ROPES3D.md` |
 | `npm run build` | Production build |
 
 Before each commit, run `npm run check` and `npm run test:quick`. GitHub runs all the tests; run `npm test` first when a change concerns rope widths or single ropes.

@@ -3,19 +3,21 @@
  *
  *   npm run knots                 all knots, about a minute
  *   npm run knots -- "cow hitch"  one of them
- *   npm run knots -- --pictures   also saves pictures in `docs/knots`
+ *   npm run knots -- --pictures   also saves pictures in `reports/knots`
  *
- * The details go to `reports/knots.json`.
+ * The details go to `reports/knots.json`. `KNOTS.md` and the pictures in `docs/knots` are a record of the
+ * older way of tightening, which is gone.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
-import { howTied, isStillTied } from '../src/app/knotIdentity.ts';
+import { howTied } from '../src/app/knotIdentity.ts';
 import { CLASSICAL, cylinder, tighten, wrapAlong } from '../src/app/knotRoutes.ts';
+import { howRopesAreTied } from '../src/app/strandIdentity.ts';
+import { deepest, strandsOnScreen } from '../src/app/strandLooks.ts';
 import { createTying, type Scene, solveTie } from '../src/app/tying.ts';
 import { STRAND_CHOICES } from '../src/model/startingTie.ts';
 import { ROPE_THICKNESS, type Tie } from '../src/model/tie.ts';
-import { inspectRopes } from '../src/solver/inspect.ts';
 import { type Picture, savePictures } from './knotPictures.ts';
 
 interface Case {
@@ -24,16 +26,12 @@ interface Case {
   readonly thickness: number;
 }
 
-/** After tying, after the first press of Tighten, or after the second. */
+/** After the first press of Tighten, or after the second. */
 interface Look {
   /** Still the knot that was tied. */
   readonly tied: boolean;
-  /** Crossings of the red rope with itself. */
-  readonly own: number;
-  /** Deepest place where the red rope cuts into itself, and into others, in parts of a strand. */
-  readonly self: number;
-  readonly others: number;
-  readonly wrongOrder: number;
+  /** Deepest place where a strand cuts into another, in parts of a strand. */
+  readonly overlap: number;
 }
 
 interface Result extends Case {
@@ -53,26 +51,19 @@ function measure({ knot, strands, thickness }: Case): Result {
   const { line, own, fewest = own } = CLASSICAL[knot] as (typeof CLASSICAL)[string];
   const tying = createTying(cylinder, thickness, () => {}, [], STRAND_CHOICES[strands]);
   wrapAlong(tying, line);
-  const tied = howTied(tying.scene, cylinder);
+  const drawn = howTied(tying.scene, cylinder);
   const look = ({ scene }: { scene: Scene }): Look => {
-    const { overlaps, wrongOrder } = inspectRopes(scene.network, scene.lines, cylinder);
-    const deepest = (isSelf: boolean) =>
-      Math.max(
-        0,
-        ...overlaps
-          .filter(({ between: [a, b] }) => (a === 'P' && b === 'P') === isSelf)
-          .map(({ depth }) => depth),
-      );
-    const now = howTied(scene, cylinder);
+    const now = howRopesAreTied(scene, cylinder);
     return {
-      tied: isStillTied(now, tied, fewest),
-      own: now.crossings,
-      self: deepest(true),
-      others: deepest(false),
-      wrongOrder: wrongOrder.length,
+      // A cow hitch that slipped off only shows in the number of crossings.
+      tied:
+        now.own.join() === `${drawn.own}` &&
+        now.around === drawn.around &&
+        howTied(scene, cylinder).crossings >= fewest,
+      overlap: deepest(strandsOnScreen(scene, cylinder)),
     };
   };
-  const looks = [look(tying)];
+  const looks: Look[] = [];
   const ties = [tying.tie];
   const scenes = [tying.scene];
   const out: number[] = [];
@@ -126,20 +117,19 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 function describe(knot: string, results: readonly Result[]): string {
   const own = results.filter((r) => r.knot === knot);
-  const count = (press: number, is: (look: Look) => boolean) =>
-    `${own.filter((r) => is(r.looks[press] as Look)).length}/${own.length}`;
-  const range = (value: (look: Look) => number) => {
-    const values = own.map((r) => value(r.looks[1] as Look));
+  const looksAt = (press: number) => own.map((r) => r.looks[press] as Look);
+  const tied = (press: number) =>
+    `${looksAt(press).filter((look) => look.tied).length}/${own.length}`;
+  const overlap = (press: number) => {
+    const values = looksAt(press).map((look) => look.overlap);
     return `${percent(Math.min(...values))}-${percent(Math.max(...values))}`;
   };
   return [
     knot.padEnd(36),
-    count(0, (l) => l.tied).padEnd(8),
-    count(1, (l) => l.tied).padEnd(8),
-    count(2, (l) => l.tied).padEnd(8),
-    range((l) => l.self).padEnd(10),
-    range((l) => l.others).padEnd(10),
-    count(1, (l) => l.wrongOrder > 0).padEnd(8),
+    tied(0).padEnd(8),
+    tied(1).padEnd(8),
+    overlap(0).padEnd(10),
+    overlap(1).padEnd(10),
     `${Math.max(...own.map((r) => r.out[1] as number)).toFixed(1)} cm`,
   ].join(' ');
 }
@@ -183,15 +173,13 @@ if (isMainThread) {
   results.sort((a, b) => order(a) - order(b));
   mkdirSync('reports', { recursive: true });
   writeFileSync('reports/knots.json', JSON.stringify(results.map(({ scenes, ...rest }) => rest)));
-  console.log(
-    `${'knot'.padEnd(36)} drawn    tight    again    in itself  in others  wrong    2nd press`,
-  );
+  console.log(`${'knot'.padEnd(36)} tight    again    overlap    again      2nd press`);
   for (const knot of knots) console.log(describe(knot, results));
   const replay = Math.max(...results.map((r) => r.replay));
   console.log(`\nRepeating all steps gives the same to ${replay.toExponential(1)} cm.`);
   if (process.argv.includes('--pictures')) {
     await savePictures(
-      'docs/knots',
+      'reports/knots',
       new Map(knots.map((knot) => [knot, picturesOf(knot, results)])),
     );
   }

@@ -3,9 +3,9 @@ import type { Opening, Pin } from '../model/network.ts';
 import { type Crossing, type Passing, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { length, subtract } from '../shapes/vector.ts';
+import { createDragger, type DragInput, NARROWEST, SPACING } from './dragPart.ts';
 import { createPassages, type Meeting } from './passing.ts';
 import { between, distanceBetween, type Route, routeLength } from './route.ts';
-import { createTightener, NARROWEST, SPACING, type TightenInput } from './tighten.ts';
 
 /** Rope beside the held place follows up to this far along it, plus some widths of the rope. */
 const REACH = 6;
@@ -71,7 +71,7 @@ export function lengthBefore(part: ShapePart, { start, path }: Route, place: num
  * on these and the target only, not on how the mouse got there.
  */
 export function movePart(
-  { network, part, rope, others, ...input }: TightenInput,
+  { network, part, rope, others, ...input }: DragInput,
   at: number,
   target: SurfacePosition,
   passing: readonly Passing[] = [],
@@ -117,8 +117,7 @@ export function movePart(
     };
   };
 
-  const solverFor = (laid: Laid) =>
-    createTightener({ network, part, rope, others, ...laid, keepPlaces: true });
+  const solverFor = (laid: Laid) => createDragger({ network, part, rope, others, ...laid });
   const origin = part.toPoint(laid.route.path[place - 1] ?? laid.route.start);
   const room = reach / 2;
   while (away > THERE) {

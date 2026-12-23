@@ -37,7 +37,7 @@ export interface Section {
   readonly crossings?: readonly Crossing[];
   /** Stretches of a loose end that tightening leaves alone. The solver works these out. */
   readonly pins?: readonly Pin[];
-  /** How a loose end lies in space, where it was tightened in 3D. The solver works this out. */
+  /** How a loose end lies in space, where it was tightened. The solver works this out. */
   readonly space?: InSpace;
   /** What happened to the loose end after that, in order. The solver works these out. */
   readonly changes?: readonly LooseChange[];
@@ -60,8 +60,6 @@ export type LooseChange =
       readonly tight?: boolean | undefined;
       /** Pulls made before this, as they decide where the other ropes were. */
       readonly pulls: readonly Pull[];
-      /** Pulled at its end, so rope before the last pin stays. */
-      readonly fromEnd?: boolean;
     }
   | {
       readonly kind: 'move';
@@ -95,8 +93,6 @@ export interface Network {
   readonly pulls: readonly Pull[];
   /** Sections held open by a tightened rope. The solver works these out. */
   readonly openings?: readonly Opening[];
-  /** As in `Tie`. */
-  readonly in3D: boolean;
 }
 
 /** A section as a hooked rope left it when it was tightened. A result, never stored in a tie. */
@@ -105,7 +101,7 @@ export interface Opening {
   readonly between: readonly [from: string, to: string];
   /** x, y, z of each point of the section, with both ends. */
   readonly points: Float64Array;
-  /** The centres of its strands, with as many points, where it was tightened in 3D. */
+  /** The centres of its strands, with as many points, where it was tightened. */
   readonly space?: readonly Float64Array[];
   /** The user's pull on this section at that time. A different one replaces the opening. */
   readonly pull: Pull | undefined;
@@ -224,16 +220,8 @@ export function buildNetwork(tie: Tie): Network {
       return;
     }
     if (!(after >= 0)) throw new StepError(step.id, 'a path cannot continue before the start');
-    const next: LooseChange[] = [{ kind: 'continue', after, path, crossings }];
-    if (step.tighten !== undefined) {
-      next.push({
-        kind: 'tighten',
-        amount: step.tighten,
-        pulls: [...pulls.values()],
-        fromEnd: true,
-      });
-    }
-    change({ changes: [...(last.changes ?? []), ...next], laidEnd: last.laidEnd ?? before });
+    const next: LooseChange = { kind: 'continue', after, path, crossings };
+    change({ changes: [...(last.changes ?? []), next], laidEnd: last.laidEnd ?? before });
   };
 
   const changeLoose = (step: Exclude<LooseStep, WrapStep>, next: LooseChange) => {
@@ -282,7 +270,6 @@ export function buildNetwork(tie: Tie): Network {
     nodes,
     sections: [...sectionsByRope.values()].flat(),
     pulls: [...pulls.values()],
-    in3D: tie.in3D ?? false,
   };
 }
 

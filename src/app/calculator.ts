@@ -38,15 +38,15 @@ const BUDGET = { min: 12, max: 250 };
 /** Rounds in one go, when working beside the drawing is not possible. */
 const ROUNDS = 12;
 
-/** Everything in the same thread, for tests and tools. */
-export const calculateHere = (part: ShapePart): Calculator => ({
+/** Everything in the same thread, for tests and tools. `most` rounds are done for each picture. */
+export const calculateHere = (part: ShapePart, most = ROUNDS): Calculator => ({
   startPull(strands) {
     const pull = createPull3D(strands, part);
     return {
-      advance(more, most = Number.POSITIVE_INFINITY) {
+      advance(more, limit = Number.POSITIVE_INFINITY) {
         let rounds = 0;
-        const amount = Math.min(most, pull.state.amount + more);
-        pull.pull({ amount }, () => ++rounds >= ROUNDS);
+        const amount = Math.min(limit, pull.state.amount + more);
+        pull.pull({ amount }, () => ++rounds >= most);
         return { state: pull.state, strands: pull.strands() };
       },
       stop() {},

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ROPE_THICKNESS } from '../model/tie.ts';
 import { distanceBetween } from '../solver/route.ts';
 import {
+  asDrawn,
+  asTight,
   at,
   copy,
   crossings,
@@ -10,6 +12,7 @@ import {
   folds,
   loose,
   OVERHAND,
+  replayed,
   ropeUsed,
   START,
   tighten,
@@ -59,9 +62,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const shown = copy(tying);
     drag.finish();
     expect(copy(tying)).toEqual(shown);
-    tying.setThickness(thickness === 1 ? 0.6 : 1);
-    tying.setThickness(thickness);
-    expect(copy(tying)).toEqual(shown);
+    expect(replayed(tying)).toEqual(shown);
     const back = takeAt(tying, -0.13, 0.63);
     back.to(0.12, 0.63);
     expect(crossings(tying)).toEqual([]);
@@ -108,36 +109,11 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     drag.finish();
     return tying;
   };
-  /** Furthest the rope reaches to the right, in turns. */
-  const reach = (tying: Tying) =>
-    Math.max(...loose(tying).route.path.map(({ u }) => (u > 0.8 ? u - 1 : u)));
   const own = (tying: Tying) =>
     crossings(tying)
       .filter((c) => c.startsWith('P'))
       .sort();
   const KNOT = ['P over', 'P over', 'P over', 'P under', 'P under'];
-
-  it('holds a slipped overhand knot when tightened, with its loop', () => {
-    const tying = slipped();
-    expect(own(tying)).toEqual(KNOT);
-    const before = reach(tying);
-    expect(before).toBeGreaterThan(0.5);
-    expect(tighten(tying).amount).toBeGreaterThan(20);
-    expect(own(tying)).toEqual(KNOT);
-    expect(reach(tying)).toBeCloseTo(before, 2);
-    // Pressing again changes nothing about it either.
-    tighten(tying);
-    expect(own(tying)).toEqual(KNOT);
-    expect(reach(tying)).toBeCloseTo(before, 2);
-    const shown = copy(tying);
-    tying.setThickness(thickness === 1 ? 0.6 : 1);
-    tying.setThickness(thickness);
-    copy(tying).forEach((points, i) => {
-      expect(points.length).toBe(shown[i]?.length);
-      const away = points.map((x, k) => Math.abs(x - (shown[i]?.[k] ?? 0)));
-      expect(Math.max(...away)).toBeLessThan(1e-9);
-    });
-  });
 
   it.each([0.48, 0.5, 0.52])('tells both sides of a small loop apart, pulled at %s', (v) => {
     // Its two sides meet just below, so they are close together along the rope.
@@ -149,7 +125,9 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
       [0.26, 0.56],
       [0.16, 0.62],
       [0, 0.56],
-      [0, 0.3],
+      [0, 0.4],
+      // The end lies clear of the blue ropes.
+      [-0.1, 0.3],
     ]);
     const { drag, to } = takeAt(tying, 0, v);
     to(0.18, v + 0.01, 'under');
@@ -158,12 +136,14 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const shown = copy(tying);
     drag.finish();
     expect(copy(tying)).toEqual(shown);
+    const drawn = asDrawn(tying);
     tighten(tying);
-    expect(own(tying)).toEqual(KNOT);
+    expect(asTight(tying)).toEqual(drawn);
   });
 
   it('opens a slipped knot when its loop is pulled out by hand', () => {
     const tying = slipped();
+    expect(own(tying)).toEqual(KNOT);
     const { drag, to } = takeAt(tying, 0.52, 0.56);
     to(0.27, 0.53, 'over', 20);
     expect(own(tying)).toEqual(['P over', 'P under', 'P under']);

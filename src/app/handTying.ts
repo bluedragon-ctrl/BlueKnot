@@ -7,8 +7,12 @@ import { cross, length, subtract } from '../shapes/vector.ts';
 import { pathLength, type RopeLine } from '../solver/layRopes.ts';
 import { looseRope } from '../solver/looseRopes.ts';
 import { routeLength } from '../solver/route.ts';
+import { calculateHere } from './calculator.ts';
+import { howTied } from './knotIdentity.ts';
 import { cylinder, type Place, wrap } from './knotRoutes.ts';
-import { createTying, type Tying } from './tying.ts';
+import { howRopesAreTied, type TiedStrands } from './strandIdentity.ts';
+import { deepest, strandsOnScreen } from './strandLooks.ts';
+import { createTying, solveTie, type Tying } from './tying.ts';
 
 export * from './knotRoutes.ts';
 
@@ -30,6 +34,46 @@ export const crossings = (tying: Tying) =>
   loose(tying)
     .crossings.filter((c) => !c.idle)
     .map((c) => `${c.rope} ${c.under ? 'under' : 'over'}`);
+/**
+ * How the red rope is tied, from the user's choices of over and under, and from where the ropes are.
+ * Tightening may add or remove crossings that mean nothing, but these stay the same. The end of the
+ * rope must not lie on another rope, as that can slide out from under it.
+ */
+export const asDrawn = ({ scene }: Tying): TiedStrands => {
+  const { own, around } = howTied(scene, cylinder);
+  return { own: [own], around };
+};
+export const asTight = ({ scene }: Tying): TiedStrands => howRopesAreTied(scene, cylinder);
+/** Strands may be this deep inside each other once tight, in parts of their thickness. */
+export const DEEPEST = 0.1;
+export const overlap = ({ scene }: Tying): number => deepest(strandsOnScreen(scene, cylinder));
+
+/** Furthest any point of the first line is from the second one, in centimetres. */
+export function gap(from: ArrayLike<number>, to: ArrayLike<number>): number {
+  const read = (points: ArrayLike<number>, i: number): Vec3 => ({
+    x: points[i] as number,
+    y: points[i + 1] as number,
+    z: points[i + 2] as number,
+  });
+  let furthest = 0;
+  for (let i = 0; i < from.length; i += 3) {
+    const point = read(from, i);
+    let nearest = Number.POSITIVE_INFINITY;
+    for (let k = 0; k < to.length - 3; k += 3) {
+      const start = read(to, k);
+      const piece = subtract(read(to, k + 3), start);
+      const away = subtract(point, start);
+      const size = piece.x ** 2 + piece.y ** 2 + piece.z ** 2;
+      const along = (away.x * piece.x + away.y * piece.y + away.z * piece.z) / (size || 1);
+      const t = Math.min(Math.max(along, 0), 1);
+      const by = { x: piece.x * t, y: piece.y * t, z: piece.z * t };
+      nearest = Math.min(nearest, length(subtract(away, by)));
+    }
+    furthest = Math.max(furthest, nearest);
+  }
+  return furthest;
+}
+
 export const line = (tying: Tying, rope: string) =>
   tying.scene.lines.find((l) => l.rope === rope) as RopeLine;
 export const toPoints = ({ points }: RopeLine): Vec3[] =>
@@ -41,9 +85,12 @@ export const toPoints = ({ points }: RopeLine): Vec3[] =>
 export const highest = (tying: Tying) =>
   Math.max(...tying.scene.lines.flatMap(toPoints).map((p) => cylinder.distance(p)));
 
+/** Working out pictures that nobody sees takes longer than tightening, so there are fewer. */
+const calculator = calculateHere(cylinder, 200);
+
 /** The starting ropes, single or doubled as chosen for this run. */
 export const startTying = (thickness: number): Tying =>
-  createTying(cylinder, thickness, () => {}, [], strands);
+  createTying(cylinder, thickness, () => {}, [], strands, { calculator });
 
 export function tyingWith(thickness: number, places: readonly Place[]): Tying {
   const tying = startTying(thickness);
@@ -74,6 +121,9 @@ export const reach = (tying: Tying, rope: string) =>
   Math.max(...sectionPoints(tying, rope).map((p) => Math.atan2(p.x, p.z) * 15));
 export const closest = (a: Vec3[], b: Vec3[]) =>
   Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z))));
+/** The ropes worked out from the steps alone. They have to be exactly the same as on screen. */
+export const replayed = ({ tie }: Tying) =>
+  solveTie(tie, cylinder, new Map()).lines.map((l) => l.points);
 export const copy = (tying: Tying) => tying.scene.lines.map((l) => l.points.slice());
 
 /**

@@ -39,10 +39,7 @@ function describeStep(step: Step | undefined): string {
   if (step.do === 'pull') {
     return `pull ${step.rope} to ${place(step.to)}${step.mirror ? ', mirrored' : ''}`;
   }
-  if (step.do === 'wrap') {
-    const pulled = step.tighten ? `, pulling ${step.tighten.toFixed(1)} cm` : '';
-    return `wrap, ${step.path.length} places${pulled}`;
-  }
+  if (step.do === 'wrap') return `wrap, ${step.path.length} places`;
   return step.do;
 }
 
@@ -92,6 +89,13 @@ if (image) {
   const path = join('reports', `${basename(file, '.json.gz')}.jpg`);
   writeFileSync(path, Buffer.from(image, 'base64'));
   console.log(`Picture: ${path}`);
+}
+
+// Steps from the older way of tightening, which went in 0.14.0, do not say for how many rounds.
+if (tie.steps.some((step) => step.do === 'tighten' && step.rounds === undefined)) {
+  console.log(
+    '\nTIGHTENED IN THE OLDER WAY, which is gone. The replay tightens in 3D, so it will differ.',
+  );
 }
 
 const { stages, difference, sameCrossings } = replayReport(report, part);

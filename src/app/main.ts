@@ -20,7 +20,6 @@ const stop = document.querySelector<HTMLInputElement>('#stop');
 const pin = document.querySelector<HTMLInputElement>('#pin');
 const singleBlue = document.querySelector<HTMLInputElement>('#single-blue');
 const singleRed = document.querySelector<HTMLInputElement>('#single-red');
-const in3D = document.querySelector<HTMLInputElement>('#in-3d');
 const tighten = document.querySelector<HTMLButtonElement>('#tighten');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
 const shortcuts = document.querySelector<HTMLElement>('#shortcuts');
@@ -34,7 +33,6 @@ if (
   !pin ||
   !singleBlue ||
   !singleRed ||
-  !in3D ||
   !tighten ||
   !reset ||
   !shortcuts
@@ -69,7 +67,6 @@ function describeDrag(message: DragMessage): string {
     wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
     wrap?.blocked && 'No room under a knot, going over',
     wrap && !wrap.blocked && (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
-    wrap?.pulling && 'Pulling the blue rope',
     part && `${Math.round(part.left)} cm of rope left`,
     part?.blocked && 'No room under a knot, going over',
     part && !part.blocked && !part.stopped && PASSING[part.meeting],
@@ -99,7 +96,7 @@ try {
   let showWork = (_isWorking: boolean) => {};
   const calculator = calculateBeside(startingTie.shape, (message) => {
     console.error(message);
-    status.textContent = 'Working out the ropes in 3D failed. Reload the page to continue.';
+    status.textContent = 'Working out the ropes failed. Reload the page to continue.';
   });
   const tying = createTying(
     cylinder,
@@ -107,7 +104,7 @@ try {
     ({ network, lines }) => view?.setRopes(network, lines),
     [],
     undefined,
-    { in3D: in3D.checked, calculator, onWork: (isWorking) => showWork(isWorking) },
+    { calculator, onWork: (isWorking) => showWork(isWorking) },
   );
   const { network, lines } = tying.scene;
   const created = await createView(
@@ -161,7 +158,6 @@ try {
     mirror,
     pin,
     stop,
-    in3D,
     isReporting: () => reporting.isOpen,
     isHolding: () => dragging.isHolding,
   });
@@ -175,11 +171,6 @@ try {
   if (singleBlue.checked || singleRed.checked) chooseStrands();
   singleBlue.disabled = false;
   singleRed.disabled = false;
-  in3D.addEventListener('change', () => {
-    tightening.stop();
-    tying.setIn3D(in3D.checked);
-  });
-  in3D.disabled = false;
   reset.addEventListener('click', () => {
     tightening.stop();
     singleBlue.checked = false;
