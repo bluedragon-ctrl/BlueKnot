@@ -120,6 +120,45 @@ test('passes under a rope while Shift is held', async ({ page }, testInfo) => {
   expect(errors).toEqual([]);
 });
 
+test('moves a part of the loose rope', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  await page.mouse.move(546, 420, { steps: 10 });
+  await expect(status).toContainText('rope left');
+  await page.mouse.up();
+
+  /** Whether there is red rope around this place, halfway down the laid rope. */
+  const isRed = async (x: number) => {
+    const row = await coloursAt(page, x - 5, 290, 10);
+    return row.some(([red = 0, green = 0, blue = 0]) => red > 1.8 * green && red > 1.8 * blue);
+  };
+  await page.mouse.move(850, 200);
+  await expect.poll(() => isRed(546), { timeout: 30_000 }).toBe(true);
+  expect(await isRed(510)).toBe(false);
+
+  await page.mouse.move(546, 290);
+  await page.mouse.down();
+  await page.mouse.move(510, 290, { steps: 8 });
+  await expect(status).toContainText('rope left');
+  await expect(status).not.toContainText('turns');
+  await page.mouse.up();
+  await page.mouse.move(850, 200);
+  await expect.poll(() => isRed(510), { timeout: 30_000 }).toBe(true);
+  expect(await isRed(546)).toBe(false);
+  await page.screenshot({ path: testInfo.outputPath('moved.png') });
+
+  // The blue ropes are in the way.
+  await page.mouse.move(510, 290);
+  await page.mouse.down();
+  await page.mouse.move(420, 290, { steps: 10 });
+  await expect(status).toContainText('Something is in the way');
+  await page.screenshot({ path: testInfo.outputPath('stopped.png') });
+  await page.mouse.up();
+  expect(errors).toEqual([]);
+});
+
 test('tightens the loose rope while the button is held', async ({ page }, testInfo) => {
   const errors = await open(page, testInfo.project.metadata);
   const status = page.locator('#status');

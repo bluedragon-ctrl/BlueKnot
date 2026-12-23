@@ -184,6 +184,14 @@ Current limits:
 - A small loop may disappear only when no other rope runs through it.
 - Hand-tied knots stay about one and a half rope widths open, because ropes lie in layers and every crossing needs its own place.
 
+**Moving a part of the loose rope** is in `src/solver/movePart.ts`. It uses the rounds of the tightener, but moves a held place instead of shortening the rope.
+
+- Rope within about 6 cm and two rope widths of the held place follows it, less the further away it is. Everything else stays exactly where it is, as if it had full grip. As a loop is pulled out, its sides are left behind.
+- Both ends stay. The rope gets longer with rope that was not laid yet, and is taut when that is used up.
+- All crossings stay, so the rope stops at ropes it does not cross yet. Only a loop lying on or under a rope can come off it. Other ropes never move, not even hooked ones.
+- Every picture starts again from where the rope was taken. The result depends only on the target, and moving back undoes everything.
+- One drag goes at most 0.45 turns around the object. Beyond half a turn, the shorter way round would be the other one.
+
 **Giving way** is in `src/solver/givingWay.ts` and runs inside every round of tightening. When the rope is hooked on a section with slack, that section moves out of its way and straightens towards the knots.
 
 - The tightened rope always wins, until the section is taut. Then the section stops it.
@@ -264,6 +272,7 @@ Rules:
 - `{ "do": "tighten", "rope": "P", "amount": 12.5 }` takes that many centimetres out of the loose part, or fewer if it gets tight before. It uses the other ropes as they were at that step. Pulling them later does not tighten again.
 - A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed. Without `after`, a wrap replaces everything, including the tightening.
 - `tighten` on such a wrap is the rope, in centimetres, drawn out again after laying the path. It is set when dragging the end pulled a section, so one drag stays one step.
+- `{ "do": "move", "rope": "P", "at": 42.5, "to": {...} }` moves the place that many centimetres along the loose part, as it lies at that step. A wrap after it uses `after`, as after tightening.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
@@ -287,6 +296,7 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 |---|---|
 | Left-drag on a rope between knots | Pull it over the surface |
 | Left-drag on the yellow end | Wrap the loose rope |
+| Left-drag anywhere else on the loose rope | Move that part of it |
 | Left-drag elsewhere, right-drag anywhere | Rotate |
 | Wheel | Zoom |
 | Shift while wrapping, or the "Go under" switch | Pass under the next rope instead of over it |
@@ -307,6 +317,7 @@ Input uses pointer events, so mouse, pen and touch share one path. Hover must ne
 | Knots | Every knot at the thinnest, middle and thickest rope: tight on the ropes, not cutting into them or itself |
 | Solver rules | No rope inside the object, no stretching past the limit, locked parts stay still, crossings keep their order |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
+| Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |
 | Giving way | A hooked section opens until taut, over and under stay, ropes do not overlap, no jump on release, replay gives the same |
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
 | Repeatability | Same steps twice give identical numbers; undo equals replay |

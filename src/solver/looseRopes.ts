@@ -3,6 +3,7 @@ import type { LooseChange, Network, Opening, Section } from '../model/network.ts
 import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import type { RopeLine } from './layRopes.ts';
+import { movePart } from './movePart.ts';
 import { distanceBetween, type Route } from './route.ts';
 import { createTightener } from './tighten.ts';
 
@@ -132,10 +133,11 @@ function carryOut(
   part: ShapePart,
   settledRopes: SettledRopes,
 ): LooseRope {
-  if (change.kind === 'tighten') {
+  if (change.kind !== 'continue') {
     const then = { ...network, pulls: change.pulls, openings };
     const others = settledRopes(then).filter((line) => !line.along);
     const input = { network: then, part, rope, route, crossings, others };
+    if (change.kind === 'move') return movePart(input, change.at, change.to);
     return createTightener(input).tightenTo(change.amount);
   }
   let kept = 0;

@@ -16,6 +16,7 @@ import {
   stillHeld,
   withLooseRope,
 } from '../solver/looseRopes.ts';
+import { lengthBefore, movePart } from '../solver/movePart.ts';
 import { currentOpenings, settleNetwork, withOpenings } from '../solver/openings.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
@@ -32,7 +33,9 @@ export interface Scene {
 /** Something the user can take hold of. */
 export type Grip =
   | { readonly kind: 'section'; readonly rope: string; readonly between: readonly [string, string] }
-  | { readonly kind: 'end'; readonly rope: string };
+  | { readonly kind: 'end'; readonly rope: string }
+  /** Any other place of a loose rope, counted along its path as in `Crossing`. */
+  | { readonly kind: 'part'; readonly rope: string; readonly place: number };
 
 export interface DragState {
   readonly taut: boolean;
@@ -47,6 +50,14 @@ export interface DragState {
     readonly blocked: boolean;
     /** The rope is tight and pulls a section it is hooked on. */
     readonly pulling: boolean;
+  };
+  /** Only while moving a part of a loose rope. */
+  readonly part?: {
+    /** Where the held place is now, counted along the path. */
+    readonly place: number;
+    readonly left: number;
+    /** Another rope, a knot or a hook is in the way. */
+    readonly stopped: boolean;
   };
 }
 
@@ -88,6 +99,8 @@ export interface Tying {
 
 /** Taking a section this close to where it is already held keeps that place. */
 const SAME_PLACE = 0.15;
+/** Furthest a part of a rope is moved around the object in one drag, in turns. */
+const FURTHEST = 0.45;
 /** Rounds of tightening in one go, which keeps the picture moving on slow computers. */
 const TIGHTEN_ROUNDS = 12;
 
@@ -162,8 +175,9 @@ export function createTying(
     let { network: base } = scene;
     const old = looseRope(base, rope);
     let { route, crossings }: { route: Route; crossings: readonly Crossing[] } = old;
-    // Tightened places are not stored, so the new path only says what comes after them.
     const isTightened = steps.some((s) => s.do === 'tighten' && s.rope === rope);
+    // Such places are not stored, so the new path only says what comes after them.
+    const isChanged = isTightened || steps.some((s) => s.do === 'move' && s.rope === rope);
     const pulls =
       isTightened &&
       canPull({ network: base, part, rope, ...old, others: others.filter((l) => !l.along) });
@@ -206,7 +220,7 @@ export function createTying(
         });
         crossings = met.crossings;
         wasUnder = under;
-        step = isTightened
+        step = isChanged
           ? continued(part, `u${nextId}`, rope, old.route, { path, crossings })
           : { id: `u${nextId}`, do: 'wrap', rope, path, crossings };
         let shown: LooseRope = { route, crossings, openings };
@@ -237,6 +251,55 @@ export function createTying(
         if (step?.tighten !== undefined) {
           rememberLooseRope(buildNetwork(tieWith([step])), rope, shownRope, cache);
         }
+        commit(step);
+      },
+      cancel: rebuild,
+    };
+  };
+
+  const startMove = ({ rope, place: from }: Grip & { kind: 'part' }): Drag => {
+    const { network: base, flat: others } = scene;
+    const total = base.ropes.get(rope)?.length ?? 0;
+    const old = looseRope(base, rope);
+    const at = lengthBefore(part, old.route, from);
+    const input = {
+      network: base,
+      part,
+      rope,
+      ...old,
+      others: others.filter((line) => !line.along),
+    };
+    const nearest = old.route.path[Math.round(from) - 1] ?? old.route.start;
+    let around = 0;
+    let previous = nearest.u;
+    let step: Step | undefined;
+    let shown: LooseRope = old;
+    let state: DragState = {
+      taut: false,
+      settled: true,
+      part: { place: from, left: total - routeLength(part, old.route), stopped: false },
+    };
+    return {
+      grip: { kind: 'part', rope, place: from },
+      moveTo(to) {
+        // Halfway around the object, the shorter way there would suddenly be the other one.
+        around += to.u - previous - Math.round(to.u - previous);
+        previous = to.u;
+        if (Math.abs(around) > FURTHEST) return state;
+        // Always from where the rope was taken, so moving back undoes everything.
+        const moved = movePart(input, at, to);
+        shown = moved;
+        step = { id: `u${nextId}`, do: 'move', rope, at, to };
+        const network = withLooseRope(base, rope, shown);
+        const flat = flatRopes(network, part, others);
+        show({ network, flat, lines: stackRopes(network, part, flat) });
+        const { place, taut, stopped } = moved;
+        const left = Math.max(0, total - routeLength(part, moved.route));
+        state = { taut, settled: true, part: { place, left, stopped } };
+        return state;
+      },
+      finish() {
+        if (step) rememberLooseRope(buildNetwork(tieWith([step])), rope, shown, cache);
         commit(step);
       },
       cancel: rebuild,
@@ -292,8 +355,10 @@ export function createTying(
       cache.clear();
       rebuild();
     },
-    startDrag: (grip, at, mirror) =>
-      grip.kind === 'end' ? startWrap(grip) : startPull(grip, at, mirror),
+    startDrag(grip, at, mirror) {
+      if (grip.kind === 'part') return startMove(grip);
+      return grip.kind === 'end' ? startWrap(grip) : startPull(grip, at, mirror);
+    },
     startTightening,
   };
 }

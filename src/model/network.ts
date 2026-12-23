@@ -2,6 +2,7 @@ import type { SurfacePosition } from './geometry.ts';
 import type {
   Crossing,
   KnotStep,
+  MoveStep,
   PlaceStep,
   Pull,
   PullStep,
@@ -42,6 +43,13 @@ export type LooseChange =
       readonly kind: 'tighten';
       readonly amount: number;
       /** Pulls made before this, as they decide where the other ropes were. */
+      readonly pulls: readonly Pull[];
+    }
+  | {
+      readonly kind: 'move';
+      readonly at: number;
+      readonly to: SurfacePosition;
+      /** As for tightening. */
       readonly pulls: readonly Pull[];
     }
   | {
@@ -159,7 +167,7 @@ export function buildNetwork(tie: Tie): Network {
     }
   };
 
-  const looseEnd = (step: WrapStep | TightenStep) => {
+  const looseEnd = (step: WrapStep | TightenStep | MoveStep) => {
     const sections = sectionsByRope.get(step.rope);
     const last = sections?.at(-1);
     if (!sections || !last?.route) {
@@ -190,13 +198,23 @@ export function buildNetwork(tie: Tie): Network {
     change({ changes: [...(last.changes ?? []), ...next], laidEnd: last.laidEnd ?? before });
   };
 
-  const tighten = (step: TightenStep) => {
+  const changeLoose = (step: TightenStep | MoveStep, next: LooseChange) => {
     const { last, change } = looseEnd(step);
-    if (!(step.amount >= 0)) throw new StepError(step.id, 'the amount cannot be negative');
-    const next: LooseChange = { kind: 'tighten', amount: step.amount, pulls: [...pulls.values()] };
     // The end can move again later, so the first change remembers where it was.
     const laidEnd = last.laidEnd ?? (nodes.get(last.to) as NetworkNode).at;
     change({ changes: [...(last.changes ?? []), next], laidEnd });
+  };
+
+  const tighten = (step: TightenStep) => {
+    const { amount } = step;
+    if (!(amount >= 0)) throw new StepError(step.id, 'the amount cannot be negative');
+    changeLoose(step, { kind: 'tighten', amount, pulls: [...pulls.values()] });
+  };
+
+  const move = (step: MoveStep) => {
+    const { at, to } = step;
+    if (!(at >= 0)) throw new StepError(step.id, 'a place cannot be before the start');
+    changeLoose(step, { kind: 'move', at, to, pulls: [...pulls.values()] });
   };
 
   for (const step of tie.steps) {
@@ -204,6 +222,7 @@ export function buildNetwork(tie: Tie): Network {
     else if (step.do === 'knot') knot(step);
     else if (step.do === 'pull') pull(step);
     else if (step.do === 'wrap') wrap(step);
+    else if (step.do === 'move') move(step);
     else tighten(step);
   }
   return {

@@ -24,7 +24,7 @@ export interface RopeSpec {
   readonly length: number;
 }
 
-export type Step = PlaceStep | KnotStep | PullStep | WrapStep | TightenStep;
+export type Step = PlaceStep | KnotStep | PullStep | WrapStep | TightenStep | MoveStep;
 
 /** Lays a rope on the object, held at both ends. */
 export interface PlaceStep {
@@ -97,6 +97,19 @@ export interface TightenStep {
   readonly rope: string;
   /** Rope to take out, in centimetres. Less comes out if the rope gets tight before that. */
   readonly amount: number;
+}
+
+/**
+ * Moves a place of the loose part of a rope towards a place on the surface. The rope beside it
+ * follows, and the rest stays. Both ends stay too, so the extra rope comes from what is not laid.
+ */
+export interface MoveStep {
+  readonly id: string;
+  readonly do: 'move';
+  readonly rope: string;
+  /** Centimetres of the loose part, as it lies then, before the held place. */
+  readonly at: number;
+  readonly to: SurfacePosition;
 }
 
 /**
