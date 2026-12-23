@@ -2,7 +2,7 @@
 
 Status: approved. See `docs/ROADMAP.md` for what is implemented.
 
-**About to change:** ropes will become real strands in 3D, step by step. This document describes the app as it is. `docs/ROPES3D.md` describes the experiment, the steps, and which principles change.
+**Changing now:** ropes become real strands in 3D, step by step. So far, only Tighten works that way, see "Tightening in 3D" in section 6. The older way stays behind a switch. `docs/ROPES3D.md` has the measurements and the next steps.
 
 BlueKnot simulates decorative rope tying around 3D objects. The user wraps, hooks and knots a rope with semi-automatic help. Visual plausibility and stability matter more than physical accuracy.
 
@@ -10,7 +10,7 @@ BlueKnot simulates decorative rope tying around 3D objects. The user wraps, hook
 
 1. **The tie is the truth.** A tie is an ordered list of steps. The rope on screen is always a result computed from those steps.
 2. **The solver knows nothing about the screen.** It runs in Node without a browser, and gives the same result for the same input.
-3. **Crossings are data.** Which rope is on top is stored, never guessed from positions.
+3. **Crossings are data.** Which rope is on top is stored while drawing, never guessed from positions. Only when tightening in 3D do the strands keep it by themselves, because they cannot get through each other. Afterwards it is read from where they lie.
 4. **Limits are visible.** If the solver cannot settle, or a section runs out of rope, the app says so. No hidden special cases.
 
 ## 2. Technology
@@ -34,7 +34,7 @@ What would make us change a choice:
 |---|---|
 | Pulling still feels stiff or jittery after tuning | More geometric approach, less simulation |
 | Loose rope needs full collision with itself | Happened. Our own solver in 3D works, see `ROPES3D.md` |
-| Solver too slow | Move it to a Web Worker, then to WebAssembly |
+| Solver too slow | Happened. Tightening in 3D runs in a Web Worker. WebAssembly would be next |
 | Renderer bugs block us | Switch to `WebGLRenderer`, before custom shaders exist |
 | UI grows into lessons and libraries | Add Svelte or React |
 
@@ -121,6 +121,8 @@ The settled rope is a network, because one pull moves several connected sections
 
 ### Length, slack and tightness
 
+**Rope length does not have to be exact.** Nothing in BlueKnot measures rope strictly, as the user decided on 23 December 2026. A few centimetres more or less are no fault, and limits may be loose where knots tighten faster or look better that way.
+
 - **Length** is how much rope a section contains.
 - **Slack** is length minus the snug path between its nodes. It is calculated, not stored.
 - **Tightness** (0 to 1) is a user setting for how much slack is drawn out when the section settles. Drawn-out rope returns to the free end when the nodes allow it, otherwise it stays as slack.
@@ -175,7 +177,19 @@ Current limits:
 
 `src/solver/crossings.ts` follows the crossings during a drag. Each one gets the user's choice when it appears and keeps it. Until the other rope is actually crossed, the choice can still change.
 
-**Tightening** is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still, except sections it is hooked on.
+**Tightening in 3D** is what the "Ropes in 3D" switch turns on, and the default. `ROPES3D.md` explains the solver itself, in `src/solver/ropes3d.ts`.
+
+- `lift3d.ts` turns the ropes of the network into strands in space, and the result back. What is over and under at the start comes from the stored crossings.
+- Newly laid rope starts 2 mm thin and grows for 100 rounds without being pulled, as drawn rope often has no room for its thickness. Rope that was tight already goes on from exactly where it is.
+- `tighten3d.ts` pulls, slows down where rope would jump, and knows when to stop: when hardly anything comes out any more, also after loosening rope that got stuck, or after 5,000 rounds.
+- Blue ropes are strands too, and give way. A place the user pulled stays, with its own length on each side. Sections of one blue rope ignore each other and their knots.
+- The two strands of a doubled rope pull each other gently when they drift apart. This keeps the centre line meaningful, which the rest of the app works with.
+- Held are the ends, pins, and the loop of a slipped knot, found as described below. Knots do not lock by themselves yet.
+- The result is stored in the network as places in space (`InSpace`), one for each place of the path, and as openings of the blue ropes. Stacking leaves both alone. Dragging the end or moving a part keeps the places that did not change. New and moved rope lies on the surface as before, comes down gently from the rest, and is lifted again by the next press.
+- Dragging the end does not pull blue ropes in this mode. Only the button does.
+- `app/calculator.ts` runs it in a Web Worker (`ropeWorker.ts`), so that the picture never waits. The worker gets as much time as the last picture took. Changing the thickness, the strands or the switch works everything out there as well, while the old ropes are shown.
+
+**Tightening as lines**, the older way, is in `src/solver/tighten.ts`. It takes the centre line of the wrapped rope and shortens it in small rounds, with both ends fixed and no grip. The other ropes stay still, except sections it is hooked on.
 
 - Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together, but only side by side. Two that vanish in the same round at different places each held something. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
 - A loop of the rope pulled through another loop of it, over one side and under the other, could slide out again. Real rope holds it by friction. So these crossings are kept, and the end of the loop stays where it is while the knot closes around it. This is what makes a slipped knot. Pulled out by hand, the loop no longer holds.
@@ -286,7 +300,8 @@ Rules:
 - `loose: true` on `place` leaves the rope's end free. `{ "do": "wrap", "rope": "P", "path": [...], "crossings": [...] }` then lays the loose part. Its path starts after the last fixed point and replaces any earlier path.
 - A wrap's crossings look like `{ "rope": "L", "at": 12.4, "under": true }`. `at` is the place along the path: 12.4 lies between its 12th and 13th place. Where the rope meets itself, `with` gives the place on the earlier part. When ropes shift later, the nearest crossing with the same rope applies.
 - `{ "do": "tighten", "rope": "P", "amount": 12.5 }` takes that many centimetres out of the loose part, or fewer if it gets tight before. It uses the other ropes as they were at that step. Pulling them later does not tighten again.
-- A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed. Without `after`, a wrap replaces everything, including the tightening.
+- `in3D: true` on the tie tightens in 3D. A `tighten` step made that way also has `rounds`, how many rounds it took, and `tight`, whether it was tight at the end. Repeating as many rounds gives exactly the same ropes. With another thickness or in the older way, a tight step is pulled until it is tight again, and others until `amount` is reached. So the tie holds what the user did, and never points in space.
+- A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed, in centimetres. Without `after`, a wrap replaces everything, including the tightening.
 - `tighten` on such a wrap is the rope, in centimetres, drawn out again after laying the path. It is set when dragging the end pulled a section, so one drag stays one step.
 - `{ "do": "move", "rope": "P", "at": 42.5, "to": {...} }` moves the place that many centimetres along the loose part, as it lies at that step. A wrap after it uses `after`, as after tightening. `passing` lists the ropes it passes on the way: `{ "rope": "L", "at": 25.1, "under": true }`, with `at` in centimetres along that rope. It stops at ropes that are not listed.
 - `{ "do": "pin", "rope": "P", "from": 20, "to": 32.5 }` pins that stretch, in centimetres along the loose part as it lies at that step. Both are the same for a single place. Pins that touch become one. `{ "do": "unpin", "rope": "P", "at": 26 }` removes the nearest pin.
@@ -324,6 +339,7 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Hold the Tighten button or T | Take slack out of the loose rope. A click or tap takes out about 2 cm. Dragging meanwhile rotates the view |
 | Esc while holding a rope | Cancel |
 | "Single blue ropes", "Single red rope" switches | One strand instead of two, until reset. The tie is worked out again from its steps |
+| "Ropes in 3D" switch, or 3 | Tighten ropes as strands in space, or as before. The tie is worked out again from its steps |
 | M | Mirror pulls on or off |
 | R, or the Report problem button | Mark and save a problem |
 | H | Back to the starting view, unless a rope is held |
@@ -360,6 +376,8 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Beside knots | A rope tightened under blue ropes against a knot lifts them by one strand only. Going over a knot is not reported as wrong |
 | Tightening | Hooks and hand-tied knots stay, loops on top slide off, turns lie side by side, the same result however the work is divided |
 | Classical knots | Eleven knots have the right crossings, stay tied when tightened twice, and replay gives the same. A press starts with the crossings the last one ended with. Three knots also with many short presses |
+| Strands in 3D | They hold each other in free space without getting through, keep held points, and give the same result twice |
+| Tightening in 3D | All eleven classical knots at 4, 10 and 16 mm, single and doubled: the same knot, strands at most 10% inside each other, round bends, and replay gives the same. Hooks, slipped knots, pins, and tightening again after dragging, in all combinations |
 | Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
 | Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |
 | Pinning | Pinned rope stays exactly, the rest gets tight, knots stay tied, moving it takes the pin along, an unpinned rope tightens again, replay gives the same |
@@ -368,11 +386,11 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Repeatability | Same steps twice give identical numbers; undo equals replay |
 | Release jump | Difference between the dragged and the settled result stays small |
 | Reports | A saved report replays to the same ropes, in Node as in the browser. Overlaps and wrong order are found |
-| Browser | App starts, the scene draws, one full drag works, with WebGPU and with WebGL 2 |
+| Browser | App starts, the scene draws, one full drag works, tightening in 3D and switching work, with WebGPU and with WebGL 2 |
 
 Everything tied by hand is tested with doubled ropes, single ropes and both mixtures. Each of these is a separate part, and GitHub runs them side by side. `npm test -- --project single` runs one of them, and `core` is everything else.
 
-Whether a knot is still the same is worked out in `app/knotIdentity.ts` with a value from knot theory, which does not depend on how the ropes lie. `npm run knots` measures the classical knots more closely and takes pictures. The results are in `KNOTS.md`.
+Whether a knot is still the same is worked out in `app/knotIdentity.ts` with a value from knot theory, which does not depend on how the ropes lie. `app/strandIdentity.ts` does the same for strands in space, only from where they are. `npm run knots` measures the classical knots more closely and takes pictures. The results are in `KNOTS.md`.
 
 Whether it *feels* good cannot be tested automatically. That is judged by trying it.
 
