@@ -36,7 +36,9 @@ export type Step =
   | PullEndStep
   | MoveStep
   | PinStep
-  | UnpinStep;
+  | UnpinStep
+  | LockStep
+  | UnlockStep;
 
 /** Lays a rope on the object, held at both ends. */
 export interface PlaceStep {
@@ -162,6 +164,32 @@ export interface UnpinStep {
   readonly rope: string;
   /** Centimetres of the loose part, as it lies then, before the place. */
   readonly at: number;
+}
+
+/** A stretch of the loose part of a rope, in centimetres of it as it lies then. */
+export interface Stretch {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * Locks a knot: all rope that runs through it stays where it is. Unlike a pin, moving rope beside it
+ * by hand does not take it along. It ends when the rope is picked up into the knot.
+ */
+export interface LockStep {
+  readonly id: string;
+  readonly do: 'lock';
+  readonly rope: string;
+  readonly stretches: readonly Stretch[];
+}
+
+/** Ends an earlier lock. */
+export interface UnlockStep {
+  readonly id: string;
+  readonly do: 'unlock';
+  readonly rope: string;
+  /** The `id` of the step that locked the knot. */
+  readonly lock: string;
 }
 
 /** A place where a held part of a rope passes another rope, or another part of its own. */

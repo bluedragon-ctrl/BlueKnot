@@ -80,7 +80,7 @@ It follows the rules for solvers: no random numbers, clock or angle functions.
 - **Doubled strands do not always lie side by side.** They can twist around each other, as real rope does. They pull each other gently when they drift apart, which helps a little.
 - **Blue ropes ignore their own knots**, so a pushed strand can lie over the edge of its knot. Those knots are ready-made shapes. Real knots of blue rope would solve it.
 - **A square post** is met at the rope's points only, so rope cuts up to 3% of its thickness into the edges.
-- **The app does not lock knots yet.** It holds the loop of a slipped knot instead. Locking is done by command in `ropes3d:locked`. The app needs a rule for when a knot locks, such as when nothing in it has moved for a while.
+- **Knots do not lock by themselves.** Since 0.17.0 the user can lock them, which pins their rope. The loop of a slipped knot is still held by a rule of its own. Locking is done by command in `ropes3d:locked`. The app needs a rule for when a knot locks, such as when nothing in it has moved for a while.
 - **Locked knots do not move**, not even as a whole.
 - **Locking a slipped knot of doubled 4 mm rope** leaves strands 45% inside each other. The other thicknesses are fine.
 - **Sections of one blue rope ignore each other.** A loose one can go through its neighbour right beside a knot, at worst completely, mostly with single blue ropes.

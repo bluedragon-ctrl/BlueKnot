@@ -6,6 +6,7 @@ import { createCylinder } from '../shapes/cylinder.ts';
 import { connectSlider } from '../ui/slider.ts';
 import { calculateBeside } from './calculator.ts';
 import { connectDragging, type DragMessage } from './dragging.ts';
+import { connectPinsAndLocks } from './pinsAndLocks.ts';
 import { connectReporting } from './reporting.ts';
 import { connectShortcuts } from './shortcuts.ts';
 import { connectTightening } from './tightening.ts';
@@ -51,16 +52,19 @@ const PASSING = {
 } as const;
 
 /** Says what to do now. Shown together with the graphics system in use. */
-function describeDrag(message: DragMessage): string {
+function describeDrag(message: DragMessage, isPinning: boolean): string {
   if (message.kind === 'idle') {
-    return 'Drag the yellow end to wrap, any other place on a rope to pull, or elsewhere to rotate. Click the red rope to pin it';
+    if (isPinning)
+      return 'Check a knot to lock it, click or drag along the red rope to pin it, or drag elsewhere to rotate';
+    return 'Drag the yellow end to wrap, any other place on a rope to pull, or elsewhere to rotate';
   }
   if (message.kind === 'turning') {
     return message.hidden
       ? 'The held rope is out of sight. Hold Space again and turn it back into view'
       : 'Move to rotate the view, release Space to continue';
   }
-  const { taut, settled, wrap, part, pin } = message.state;
+  const { taut, settled, wrap, part, pin, locked } = message.state;
+  if (locked) return 'This knot is locked. Unlock it with Pins and locks, or P';
   const parts = [
     wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
     wrap?.blocked && 'No room under a knot, going over',
@@ -121,7 +125,7 @@ try {
   );
   view = created;
   const showMessage = (message: DragMessage) => {
-    status.textContent = `${describeDrag(message)} · ${created.backend}`;
+    status.textContent = `${describeDrag(message, pin.checked)} · ${created.backend}`;
   };
   showWork = (isWorking) => {
     if (isWorking) status.textContent = `Working out the ropes · ${created.backend}`;
@@ -146,6 +150,14 @@ try {
     isPaused: () => reporting.isOpen,
     onState: (state) => {
       status.textContent = `${describeTightening(state)} · ${created.backend}`;
+    },
+  });
+  connectPinsAndLocks(created, tying, cylinder, {
+    rope: 'P',
+    toggle: pin,
+    isPaused: () => reporting.isOpen,
+    onChange: () => {
+      if (!tying.busy) showMessage({ kind: 'idle' });
     },
   });
   tighten.disabled = false;

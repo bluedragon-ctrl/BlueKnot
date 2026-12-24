@@ -6,11 +6,13 @@ import type { Cylinder } from '../shapes/cylinder.ts';
 import type { RopeLine } from '../solver/layRopes.ts';
 import {
   createHighlight,
+  createKnotHighlight,
   createKnots,
   createMarker,
   createRope,
   disposeRopes,
   type Highlight,
+  type KnotHighlight,
 } from './rope.ts';
 
 /** A place on screen, in pixels from the top left corner of the view. */
@@ -28,6 +30,8 @@ export interface View {
   setRopes(network: Network, ropes: readonly RopeLine[]): void;
   /** Marks a stretch of rope, or nothing. */
   setHighlight(highlight: Highlight | null): void;
+  /** Marks all rope of a knot, or nothing. */
+  setKnot(knot: KnotHighlight | null): void;
   /** Puts a ring around a place, or removes it. */
   setMarker(point: Vec3 | null): void;
   /** What is on screen now, as a JPEG data URL. */
@@ -152,6 +156,12 @@ export async function createView(
       draw('highlight', highlight, () =>
         createHighlight(current.network, line, highlight, cylinder),
       );
+    },
+    setKnot(knot) {
+      const line = current.ropes.find((l) => l.rope === knot?.rope);
+      if (knot && line)
+        draw('knot', knot, () => createKnotHighlight(current.network, line, knot, cylinder));
+      else remove('knot');
     },
     setMarker(point) {
       if (point) draw('marker', point, () => createMarker(point, cylinder));

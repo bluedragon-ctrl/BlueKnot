@@ -37,6 +37,8 @@ function describeStep(step: Step | undefined): string {
     return `pull the end to ${place(step.hand.at(-1)?.to as SurfacePosition)}`;
   if (step.do === 'pin') return `pin from ${step.from.toFixed(1)} to ${step.to.toFixed(1)} cm`;
   if (step.do === 'unpin') return `remove the pin at ${step.at.toFixed(1)} cm`;
+  if (step.do === 'lock') return `lock a knot with ${step.stretches.length} stretches of rope`;
+  if (step.do === 'unlock') return `unlock the knot locked in ${step.lock}`;
   if (step.do === 'move') return `move to ${place(step.to)}`;
   if (step.do === 'pull') {
     return `pull ${step.rope} to ${place(step.to)}${step.mirror ? ', mirrored' : ''}`;

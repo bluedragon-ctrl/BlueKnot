@@ -1,6 +1,6 @@
 /** Places along the path of a loose rope, counted as in `Crossing`. */
 import type { SurfacePosition } from '../model/geometry.ts';
-import type { Opening, Pin } from '../model/network.ts';
+import type { InSpace, Opening, Pin } from '../model/network.ts';
 import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { between, distanceBetween, type Route, routeLength } from './route.ts';
@@ -36,11 +36,15 @@ export function placeAt(part: ShapePart, { start, path }: Route, at: number): nu
   return best;
 }
 
-/** Divides long pieces of a route, which does not change how it lies. */
+/**
+ * Divides long pieces of a route, which does not change how it lies. Pieces that are known in space
+ * stay whole, as new places would lie on the surface instead.
+ */
 export function addPlaces(
   part: ShapePart,
   { route, crossings, openings, pins }: Laid,
   spacing: number,
+  space: InSpace = [],
 ) {
   const stops = [route.start, ...route.path];
   const path: SurfacePosition[] = [];
@@ -49,7 +53,8 @@ export function addPlaces(
   for (let i = 1; i < stops.length; i++) {
     const from = stops[i - 1] as SurfacePosition;
     const to = stops[i] as SurfacePosition;
-    const pieces = Math.max(1, Math.round(distanceBetween(part, from, to) / spacing));
+    const isKnown = space[i - 1] && space[i];
+    const pieces = isKnown ? 1 : Math.max(1, Math.round(distanceBetween(part, from, to) / spacing));
     for (let k = 1; k < pieces; k++) path.push(between(from, to, k / pieces));
     path.push(to);
     numbers.push(path.length);
@@ -67,7 +72,7 @@ export function addPlaces(
       ...(c.with === undefined ? {} : { with: renumber(c.with) }),
     })),
     openings: openings.map((o) => ({ ...o, until: renumber(o.until) })),
-    pins: pins.map((p) => ({ from: renumber(p.from), to: renumber(p.to) })),
+    pins: pins.map((p) => ({ ...p, from: renumber(p.from), to: renumber(p.to) })),
   };
   return { laid, renumber };
 }

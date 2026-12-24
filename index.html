@@ -17,7 +17,7 @@
       <label title="A red rope with one strand instead of two"><input id="single-red" type="checkbox" disabled /> Single red rope</label>
       <label title="Shortcut: M"><input id="mirror" type="checkbox" disabled /> Mirror pulls</label>
       <label title="Parts of the red rope stop at ropes instead of passing over or under them. Shortcut: O"><input id="stop" type="checkbox" disabled /> Stop at ropes</label>
-      <label title="Drag along the red rope to pin that stretch. A click pins one place, or removes a pin. Shortcut: P"><input id="pin" type="checkbox" disabled /> Pin rope</label>
+      <label class="mode" title="Pin the red rope, and lock its knots. Shortcut: P"><input id="pin" type="checkbox" disabled /> Pins and locks</label>
       <button id="tighten" type="button" title="Press and hold. A short click takes out a little. Shortcut: T" disabled>Tighten</button>
       <button id="reset" type="button" disabled>Reset</button>
       <button id="report" type="button" title="Shortcut: R" disabled>Report problem</button>
@@ -39,7 +39,7 @@
         <dt>O</dt>
         <dd>Stop at ropes</dd>
         <dt>P</dt>
-        <dd>Pin rope</dd>
+        <dd>Pins and locks</dd>
         <dt>H</dt>
         <dd>Back to the starting view</dd>
         <dt>R</dt>
@@ -49,6 +49,16 @@
       </dl>
       <button type="button" popovertarget="shortcuts" popovertargetaction="hide">Close</button>
     </dialog>
+    <div id="knot-marks"></div>
+    <section id="pin-mode" aria-labelledby="pin-title" hidden>
+      <h2 id="pin-title">Pins and locks</h2>
+      <ul>
+        <li>Check a knot to lock it</li>
+        <li>Click the red rope to pin it, or to remove a pin</li>
+        <li>Drag along it to pin a stretch</li>
+      </ul>
+      <button id="pin-done" type="button" title="Shortcut: P">Done</button>
+    </section>
     <form id="report-panel" autocomplete="off" hidden>
       <p>Click the place that looks wrong. Drag to turn the view.</p>
       <label for="note">What is wrong? (optional)</label>

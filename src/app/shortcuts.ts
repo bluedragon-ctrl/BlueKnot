@@ -33,6 +33,6 @@ export function connectShortcuts(options: ShortcutsOptions): void {
     if (isReporting()) return;
     if (event.code === 'KeyM') mirror.checked = !mirror.checked;
     if (event.code === 'KeyO') stop.checked = !stop.checked;
-    if (event.code === 'KeyP') pin.checked = !pin.checked;
+    if (event.code === 'KeyP') pin.click();
   });
 }

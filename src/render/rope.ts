@@ -16,6 +16,7 @@ const UNDER_COLOUR = 0x35c2a5;
 const TAUT_COLOUR = 0xff5a36;
 const MARK_COLOUR = 0xff00c8;
 const PIN_COLOUR = 0xf6f1e4;
+const LOCK_COLOUR = 0xc98877;
 
 /** A stretch of rope that is, or can be, held by the user. */
 export interface Highlight {
@@ -27,6 +28,12 @@ export interface Highlight {
   readonly under: boolean;
   /** The stretch is being pinned. */
   readonly pin?: boolean;
+}
+
+/** All rope that runs through a knot, by the points of its line. */
+export interface KnotHighlight {
+  readonly rope: string;
+  readonly stretches: readonly { readonly first: number; readonly last: number }[];
 }
 
 /** Draws one rope from solver output. */
@@ -52,11 +59,27 @@ export function createRope(network: Network, line: RopeLine, part: ShapePart): T
   }
   for (const section of network.sections) {
     if (section.rope !== line.rope) continue;
-    for (const { from, to } of section.pins ?? []) {
-      addPin(group, rope, line, pointOfPlace(line, from), pointOfPlace(line, to), part);
+    for (const { from, to, lock } of section.pins ?? []) {
+      const [first, last] = [pointOfPlace(line, from), pointOfPlace(line, to)];
+      if (lock) addLocked(group, rope, line, first, last, part);
+      else addPin(group, rope, line, first, last, part);
     }
   }
   return group;
+}
+
+/** Rope of a locked knot is a little lighter, which is visible without getting in the way. */
+function addLocked(
+  group: THREE.Group,
+  rope: RopeSpec,
+  line: RopeLine,
+  first: number,
+  last: number,
+  part: ShapePart,
+): void {
+  if (last <= first) return;
+  const material = new THREE.MeshStandardMaterial({ color: LOCK_COLOUR, roughness: 0.7 });
+  addStrands(group, rope, cutLine(line, first, last), (rope.thickness / 2) * 1.03, part, material);
 }
 
 /** A light sleeve over a pinned stretch, with a pin at each end of it, or one for a place. */
@@ -114,6 +137,23 @@ export function createHighlight(
     );
     handle.position.fromArray(line.points, last * 3);
     group.add(handle);
+  }
+  return group;
+}
+
+/** Draws slightly thicker, bright rope over a whole knot. */
+export function createKnotHighlight(
+  network: Network,
+  line: RopeLine,
+  { stretches }: KnotHighlight,
+  part: ShapePart,
+): THREE.Group {
+  const group = new THREE.Group();
+  const rope = network.ropes.get(line.rope) as RopeSpec;
+  const material = new THREE.MeshStandardMaterial({ color: GRAB_COLOUR, roughness: 0.6 });
+  for (const { first, last } of stretches) {
+    const stretch = cutLine(line, first, last);
+    addStrands(group, rope, stretch, (rope.thickness / 2) * 1.12, part, material);
   }
   return group;
 }
