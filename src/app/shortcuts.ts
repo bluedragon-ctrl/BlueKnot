@@ -14,7 +14,7 @@ export interface ShortcutsOptions {
 
 /**
  * Keys that flip a switch, move the view or show the list of shortcuts. Keys that work on a rope
- * are handled where the rope is: dragging.ts, tightening.ts and reporting.ts.
+ * are handled where the rope is: dragging.ts, tightening.ts, cleaning.ts and reporting.ts.
  */
 export function connectShortcuts(options: ShortcutsOptions): void {
   const { view, list, mirror, pin, stop, isReporting, isHolding } = options;

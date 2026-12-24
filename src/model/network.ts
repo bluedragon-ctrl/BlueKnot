@@ -1,5 +1,6 @@
 import type { SurfacePosition, Vec3 } from './geometry.ts';
 import type {
+  CleanUpStep,
   Crossing,
   KnotStep,
   LockStep,
@@ -63,6 +64,13 @@ export type LooseChange =
       readonly rounds?: number | undefined;
       readonly tight?: boolean | undefined;
       /** Pulls made before this, as they decide where the other ropes were. */
+      readonly pulls: readonly Pull[];
+    }
+  | {
+      readonly kind: 'cleanUp';
+      /** As in `CleanUpStep`. */
+      readonly anew: boolean;
+      /** As for tightening. */
       readonly pulls: readonly Pull[];
     }
   | {
@@ -135,7 +143,15 @@ export class StepError extends Error {
 }
 
 type LooseStep =
-  WrapStep | TightenStep | PullEndStep | MoveStep | PinStep | UnpinStep | LockStep | UnlockStep;
+  | WrapStep
+  | TightenStep
+  | CleanUpStep
+  | PullEndStep
+  | MoveStep
+  | PinStep
+  | UnpinStep
+  | LockStep
+  | UnlockStep;
 
 /** Carries out the steps of a tie and returns the resulting rope network. */
 export function buildNetwork(tie: Tie): Network {
@@ -252,6 +268,10 @@ export function buildNetwork(tie: Tie): Network {
     changeLoose(step, { kind: 'tighten', amount, rounds, tight, pulls: [...pulls.values()] });
   };
 
+  const cleanUp = (step: CleanUpStep) => {
+    changeLoose(step, { kind: 'cleanUp', anew: step.anew ?? false, pulls: [...pulls.values()] });
+  };
+
   const pullEnd = (step: PullEndStep) => {
     const { hand } = step;
     if (hand.length === 0) throw new StepError(step.id, 'the hand needs at least one place');
@@ -295,6 +315,7 @@ export function buildNetwork(tie: Tie): Network {
     else if (step.do === 'wrap') wrap(step);
     else if (step.do === 'move') move(step);
     else if (step.do === 'pullEnd') pullEnd(step);
+    else if (step.do === 'cleanUp') cleanUp(step);
     else if (step.do === 'pin') pin(step);
     else if (step.do === 'unpin') unpin(step);
     else if (step.do === 'lock') lock(step);

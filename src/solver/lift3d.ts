@@ -81,13 +81,21 @@ export interface LiftInput {
   readonly others: readonly RopeLine[];
 }
 
+export interface LiftOptions {
+  /** Rope keeps its shape as far as it can, instead of being pulled tight. */
+  readonly keeps?: boolean;
+}
+
 /** A stretch of points that stay, by their numbers. */
 interface Range {
   readonly from: number;
   readonly to: number;
 }
 
-export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
+export function liftRopes(
+  { network, part, rope, others }: LiftInput,
+  { keeps = false }: LiftOptions = {},
+): Lifted {
   const spec = network.ropes.get(rope) as RopeSpec;
   const section = network.sections.find((s) => s.rope === rope && s.route) as Section;
   const others3D = others.filter((line) => line.rope !== rope);
@@ -104,7 +112,8 @@ export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
     lines.find((line) => line.rope === id) as RopeLine;
 
   // Rope that was tight already goes on from where it is. Only new rope has to find room.
-  const isLaid = find(thin, rope).space?.known.at(-1) !== 1 || hasGaps(find(thin, rope));
+  // Strands that keep their shape may be inside each other, so they always have to find room.
+  const isLaid = keeps || find(thin, rope).space?.known.at(-1) !== 1 || hasGaps(find(thin, rope));
   const own = isLaid ? find(thin, rope) : find(full, rope);
   const ownSpec = isLaid ? thinSpec : spec;
   const goal = find(full, rope);
@@ -117,7 +126,8 @@ export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
     to: indexOf(along, first, pin.to),
   }));
   const size = Math.max(ropeWidth(spec), 0.8);
-  const held = heldLoops(own, part, size);
+  // Nothing pulls a loop out of its knot when rope keeps its shape.
+  const held = keeps ? [] : heldLoops(own, part, size);
   const ranges = joined([{ from: 0, to: first }, ...pinned, ...held, { from: last, to: last }]);
 
   const strands: StrandInput[] = [];
@@ -175,6 +185,7 @@ export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
       thickness: ownSpec.thickness,
       ...(lines.length === 2 && { partner: `${rope}${1 - k}` }),
       stays: Uint8Array.from(stays),
+      ...(keeps && { keeps }),
       ...(isLaid && { growsTo: { points: rounded(target), thickness: spec.thickness } }),
     });
   });
@@ -209,6 +220,7 @@ export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
           thickness: other.thickness,
           stays: new Uint8Array(points.length / 3),
           limit: round(length),
+          ...(keeps && { keeps }),
           ...(other.strands === 2 && { partner: `${id}${1 - k}.${i}` }),
           ignores: new Set(ignored.filter((n) => n !== name)),
           ...(isLaid && { growsTo: { points: rounded(target), thickness: other.thickness } }),

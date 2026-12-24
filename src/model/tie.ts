@@ -33,6 +33,7 @@ export type Step =
   | PullStep
   | WrapStep
   | TightenStep
+  | CleanUpStep
   | PullEndStep
   | MoveStep
   | PinStep
@@ -114,6 +115,21 @@ export interface TightenStep {
   readonly rounds?: number;
   /** Pulled until nothing more came out, however long that takes. */
   readonly tight?: boolean;
+}
+
+/**
+ * Tidies the loose part of a rope as it lies: rounds bends that are too sharp, and moves strands
+ * apart that are inside each other. It takes out no slack, and both ends and all pins stay.
+ */
+export interface CleanUpStep {
+  readonly id: string;
+  readonly do: 'cleanUp';
+  readonly rope: string;
+  /**
+   * Starts from the crossings instead of from where the strands are, with stiffer rope. Needed where
+   * strands went right through each other, or are too tangled. Rope moves more then.
+   */
+  readonly anew?: boolean;
 }
 
 /**

@@ -8,7 +8,6 @@ import type { Scene } from './tying.ts';
 /**
  * Says how the loose rope is tied, whatever its shape. Ropes may slide, and crossings may move past
  * each other, without changing it. Two results that differ belong to ropes tied differently.
- * For tests and tools.
  *
  * Counting crossings is not enough for that: some may come and go without meaning anything, and a
  * knot can come undone while another crossing appears.

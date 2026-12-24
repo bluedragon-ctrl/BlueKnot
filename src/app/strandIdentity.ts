@@ -1,6 +1,6 @@
 /**
  * Says how strands in space are tied, only from where they are. Nothing about over and under is
- * stored. For tests and tools.
+ * stored.
  */
 
 import type { Vec3 } from '../model/geometry.ts';

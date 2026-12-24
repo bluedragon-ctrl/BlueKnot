@@ -18,6 +18,7 @@ import { layRopes, pathLength, type RopeLine } from '../solver/layRopes.ts';
 import { liftRopes, lowerRopes, stillInSpace } from '../solver/lift3d.ts';
 import {
   crossingsAfter,
+  knownResults,
   type LooseCache,
   type LooseRope,
   lastPinned,
@@ -40,6 +41,14 @@ import { createEndPull, type HandPlace } from '../solver/pullEnd.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
 import { type Calculator, calculateHere, type Pulled } from './calculator.ts';
+import {
+  type CleaningResult,
+  isBetter,
+  isSameKnot,
+  isTidy,
+  type Looks,
+  looksOf,
+} from './cleaning.ts';
 
 /** What is on screen: the result of a tie's steps, possibly with an unfinished one. */
 export interface Scene {
@@ -166,6 +175,11 @@ export interface Tying {
   startDrag(grip: Grip, at: number, mirror: boolean): Drag;
   startTightening(rope: string): Tightening;
   /**
+   * Rounds sharp bends of a loose rope, and moves strands out of each other. Says what came of it,
+   * unless something else changes before that.
+   */
+  cleanUp(rope: string, onDone: (result: CleaningResult) => void): void;
+  /**
    * Pins a place of a loose rope, or removes the pin there.
    */
   togglePin(rope: string, place: number): void;
@@ -244,22 +258,29 @@ export function createTying(
   };
   /** Stops working out the ropes, when they changed again meanwhile. */
   let stopWaiting: (() => void) | undefined;
+  /** Called once, when all steps are worked out and shown. */
+  let whenShown: (() => void) | undefined;
   const rebuild = () => {
     stopWaiting?.();
     stopWaiting = undefined;
     const tie = tieWith([]);
-    if (!calculator.solve || !needsPulling(buildNetwork(tie), cache)) {
+    const built = buildNetwork(tie);
+    if (!calculator.solve || !needsPulling(built, cache)) {
       busy = false;
       show(solveTie(tie, part, cache));
+      const then = whenShown;
+      whenShown = undefined;
+      then?.();
       return;
     }
     // Until they are ready, the old ropes show the new thickness.
     busy = true;
-    stopWaiting = calculator.solve(tie, (results) => {
+    stopWaiting = calculator.solve(tie, knownResults(built, cache), (results) => {
       stopWaiting = undefined;
       for (const [key, loose] of results) cache.set(key, loose);
-      rebuild();
+      // Before the ropes are shown, as something may be said about them then.
       onWork?.(false);
+      rebuild();
     });
     show(inOtherSize(scene, tie));
     onWork?.(true);
@@ -631,6 +652,43 @@ export function createTying(
     };
   };
 
+  const cleanUp = (rope: string, onDone: (result: CleaningResult) => void) => {
+    const before = scene;
+    const looks = looksOf(before, part);
+    if (isTidy(looks)) {
+      onDone({ kind: 'tidy' });
+      return;
+    }
+    const stepsBefore = steps;
+    const hasPins = (looseRope(before.network, rope).pins ?? []).length > 0;
+    /** The first attempt, if it helped a little. It is used if the second one is no better. */
+    let partly: { readonly steps: readonly Step[]; readonly after: Looks } | undefined;
+    const attempt = (anew: boolean) => {
+      whenShown = () => {
+        const after = looksOf(scene, part);
+        const isSame = isSameKnot(before, scene, part);
+        const helped = isSame && isBetter(after, looks);
+        if (helped && (isTidy(after) || (anew && !partly))) {
+          onDone({ kind: isTidy(after) ? 'cleaned' : 'partly', before: looks, after });
+          return;
+        }
+        if (helped && !anew) partly = { steps, after };
+        // Pinned rope would not stay where it is.
+        if (!anew && !hasPins) {
+          steps = stepsBefore;
+          attempt(true);
+          return;
+        }
+        steps = partly?.steps ?? stepsBefore;
+        rebuild();
+        if (partly) onDone({ kind: 'partly', before: looks, after: partly.after });
+        else onDone({ kind: isSame ? 'stuck' : 'refused' });
+      };
+      commit({ id: `u${nextId}`, do: 'cleanUp', rope, ...(anew && { anew }) });
+    };
+    attempt(false);
+  };
+
   /** Notes what happens in a drag, for a problem report. */
   const recorded = (drag: Drag, grip: Grip, at: number, mirror: boolean): Drag => {
     const tie = tieWith([]);
@@ -672,16 +730,19 @@ export function createTying(
       return busy;
     },
     setThickness(value) {
+      whenShown = undefined;
       thickness = value;
       forgetOthers();
       rebuild();
     },
     setStrands(choice) {
+      whenShown = undefined;
       strands = { ...strands, ...choice };
       forgetOthers();
       rebuild();
     },
     reset() {
+      whenShown = undefined;
       steps = [];
       strands = startStrands;
       lastDrag = undefined;
@@ -697,6 +758,7 @@ export function createTying(
       return recorded(start(), grip, at, mirror);
     },
     startTightening,
+    cleanUp,
     togglePin,
     knots: (rope) => knotMarks(scene.network, part, rope),
     toggleLock,
