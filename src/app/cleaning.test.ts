@@ -72,6 +72,20 @@ function moveIntoKnot(tying: Tying, share: number) {
   move(tying, share, middle.u - from.u - Math.round(middle.u - from.u), middle.v - from.v);
 }
 
+/**
+ * Ties a tight knot and moves rope into it, so that strands are inside each other or bends too sharp.
+ * Whether one move does that depends on how the knot turned out, so it moves on until one does.
+ */
+function tieMessyKnot(tying: Tying) {
+  wrap(tying, OVERHAND);
+  tighten(tying, 5000, 5);
+  for (const share of [0.44, 0.47, 0.38, 0.5, 0.41]) {
+    moveIntoKnot(tying, share);
+    if (!isTidy(looks(tying))) return;
+  }
+  throw new Error('No move made the knot messy');
+}
+
 const lineOf = (tying: Tying) =>
   strandsOnScreen(tying.scene, cylinder)
     .filter(isRed)
@@ -108,11 +122,20 @@ describe.each(Object.values(ROPE_THICKNESS))('rope %s cm thick', (thickness) => 
     tighten(tying, 5000, 5);
     moveIntoKnot(tying, share);
     const isMessy = !isTidy(looks(tying));
-    if (share === 0.44) expect(isMessy).toBe(true);
     const before = howRopesAreTied(tying.scene, cylinder);
     const drawn = asDrawn(tying);
     expect(clean(tying).kind).toBe(isMessy ? 'cleaned' : 'tidy');
     if (isMessy) expect([before, drawn]).toContainEqual(asTight(tying));
+    expectClean(tying);
+  });
+
+  it('cleans up a tight knot that was made messy', () => {
+    const tying = startTying(thickness);
+    tieMessyKnot(tying);
+    const before = howRopesAreTied(tying.scene, cylinder);
+    const drawn = asDrawn(tying);
+    expect(clean(tying).kind).toBe('cleaned');
+    expect([before, drawn]).toContainEqual(asTight(tying));
     expectClean(tying);
   });
 
@@ -226,17 +249,17 @@ it('works beside the drawing, from the results that are there, and says what it 
     calculator: { ...calculateHere(cylinder), solve },
     onWork: (isWorking) => said.push(isWorking ? 'working' : 'done'),
   });
-  wrap(tying, OVERHAND);
-  tighten(tying, 5000, 5);
-  moveIntoKnot(tying, 0.44);
-  expect(isTidy(looks(tying))).toBe(false);
+  tieMessyKnot(tying);
   tying.cleanUp('P', (result) => said.push(describeCleaning(result)));
   expect(tying.busy).toBe(true);
   // The tightening before it is not worked out again.
   expect(known).toBeGreaterThan(0);
   for (let answer = waiting.shift(); answer; answer = waiting.shift()) answer();
   expect(tying.busy).toBe(false);
-  expect(said).toEqual(['working', 'done', expect.stringContaining('Cleaned up')]);
+  // Some knots need a second attempt.
+  const attempt = ['working', 'done'];
+  expect([attempt, [...attempt, ...attempt]]).toContainEqual(said.slice(0, -1));
+  expect(said.at(-1)).toContain('Cleaned up');
 });
 
 it('says in plain words what it did', () => {

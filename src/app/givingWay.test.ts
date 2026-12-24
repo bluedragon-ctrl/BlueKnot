@@ -98,6 +98,7 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
   it('can still be pulled directly afterwards', () => {
     const tying = make(HOOK);
     tighten(tying);
+    const opened = reach(tying, 'R');
     const { route } = loose(tying);
     const left = flat(tying, 'L').points;
     const drag = tying.startDrag({ kind: 'section', rope: 'R', between: ['k1', 'k2'] }, 0.5, false);
@@ -107,7 +108,8 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const shown = copy(tying);
     drag.finish();
     expect(copy(tying)).toEqual(shown);
-    expect(reach(tying, 'R')).toBeGreaterThan(4.5);
+    // How far tightening opened it differs a lot from knot to knot, and it can be almost taut then.
+    expect(reach(tying, 'R')).toBeGreaterThan(opened);
     // The red rope and the other blue one stay.
     expect(loose(tying).route).toEqual(route);
     expect(flat(tying, 'L').points).toEqual(left);

@@ -20,8 +20,8 @@ function links(thickness: number, extra: Partial<StrandInput> = {}): StrandInput
   return [loop(1, 'a'), { ...loop(-1, 'b'), ...extra }];
 }
 
-function closest(ropes: Ropes): number {
-  const [a, b] = [ropes.points(0), ropes.points(1)];
+function closest(ropes: Ropes, one = 0, other = 1): number {
+  const [a, b] = [ropes.points(one), ropes.points(other)];
   const all = new Float64Array([...a, ...b]);
   const out = new Float64Array(6);
   let least = Number.POSITIVE_INFINITY;
@@ -118,6 +118,43 @@ describe.each(Object.values(ROPE_THICKNESS))('strands %f cm thick', (thickness) 
     }
     // The same margin as above, for the moment in which a loop meets the other one.
     expect(longest).toBeLessThan(limit * 1.05);
+  });
+
+  it('rest until another strand reaches them, and then give way together', () => {
+    const line = (y: number) => {
+      const points = resample(Float64Array.from(bow(y, 0, 0)), 60);
+      return { thickness, points, stays: new Uint8Array(61), limit: 44 };
+    };
+    // A loop from below closes over two strands that lie side by side. A third one lies apart.
+    const loop = Array.from({ length: 41 }, (_, i) => {
+      const t = (i / 40) * 2 - 1;
+      return [0, 30 * (1 - t * t) - 20, t * 12];
+    }).flat();
+    const ropes = new Ropes(
+      [
+        { name: 'loop', thickness, points: loop },
+        { name: 'near', ...line(0) },
+        { name: 'behind', ...line(-thickness) },
+        { name: 'apart', ...line(60) },
+      ],
+      undefined,
+    );
+    const middle = (strand: number) => {
+      const points = ropes.points(strand);
+      return points[Math.floor(points.length / 6) * 3 + 1] as number;
+    };
+    let most = 0;
+    for (let i = 0; i < 1200; i++) {
+      ropes.round(0.4);
+      if (middle(1) > -1e-6) most = Math.max(most, ropes.resting);
+    }
+    expect(most).toBe(3);
+    expect(ropes.resting).toBeGreaterThanOrEqual(1);
+    expect(middle(1)).toBeLessThan(-1);
+    expect(middle(2)).toBeLessThan(-1);
+    expect(middle(3)).toBeCloseTo(60, 6);
+    expect(closest(ropes, 0, 1)).toBeGreaterThan(thickness * 0.95);
+    expect(closest(ropes, 1, 2)).toBeGreaterThan(thickness * 0.95);
   });
 
   it('come apart when they start exactly through each other', () => {

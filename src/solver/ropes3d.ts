@@ -103,6 +103,10 @@ interface Strand {
   readonly fixed: boolean;
   first: number;
   count: number;
+  /** For how many rounds in a row it has not moved. */
+  still: number;
+  /** It is left out of the calculation until something comes near. */
+  rests: boolean;
 }
 
 /** Free rope between two points that stay: the ends of a strand, a held place or a locked knot. */
@@ -145,6 +149,14 @@ const MATE_SHIFT = 4;
 const GROWING = 100;
 /** Pairs are found again after this many rounds of growing. Points hardly move then. */
 const SEARCH_GROWING = 5;
+/** Rope that moves less than this in a round, in centimetres, stays where it is... */
+const STILL = 1e-9;
+/** ...and rests after this many rounds. */
+const STILL_ROUNDS = 20;
+/** Rope further apart than this does not push, compared to touching. */
+const TOUCHING = 1.02;
+/** A point with less than this share in a contact does not count. */
+const HARDLY = 1e-6;
 /** Pairs nearer than this can push each other in the same round, compared to touching. */
 const CLOSE = 1.25;
 /** How strongly a strand with limited length pulls at least and at most, and how quickly it changes. */
@@ -171,6 +183,8 @@ export class Ropes {
   /** How far contacts push each point, which carries over from round to round. */
   private push: Float64Array;
   private wish: Float64Array;
+  /** The wished places before contacts change them. Between rounds, it is used for copies. */
+  private before: Float64Array;
   /** Distance from each point to the centre line of the nearest strand that it could hit. */
   private room: Float64Array;
   /** How strongly each point holds on to its place, and how much it was touched lately. */
@@ -212,6 +226,8 @@ export class Ropes {
   private active = new Int32Array(1024);
   private activeCount = 0;
   private contact = new Float64Array(512 * 6);
+  /** Those of them between rope that moves and rope that rests. */
+  private readonly besideRest: number[] = [];
   /** When each contact was looked at last, and when each piece was moved last, as counts of looks. */
   private looked = new Int32Array(512);
   private changed: Int32Array;
@@ -273,11 +289,14 @@ export class Ropes {
         fixed,
         first,
         count: line.length / 3,
+        still: 0,
+        rests: false,
       });
       first += line.length / 3;
     });
     this.push = new Float64Array(total * 3);
     this.wish = new Float64Array(total * 3);
+    this.before = new Float64Array(total * 3);
     this.room = new Float64Array(total);
     this.holds = new Float64Array(total);
     this.touched = new Float64Array(total);
@@ -356,8 +375,8 @@ export class Ropes {
   /** Partner strands that drift apart are pulled together, but only sideways. */
   private keepTogether() {
     const { mates, ties, tiedTo, strands, z } = this;
-    for (const { first, count, partner, thickness } of strands) {
-      if (partner === undefined || (mates[first] as number) < 0) continue;
+    for (const { first, count, partner, thickness, rests } of strands) {
+      if (rests || partner === undefined || (mates[first] as number) < 0) continue;
       const other = strands[this.strandOf[mates[first] as number] as number] as Strand;
       const last = other.first + other.count - 1;
       for (let i = first; i < first + count; i++) {
@@ -386,8 +405,8 @@ export class Ropes {
   /** Leads strands back to the line they keep to, wherever nothing keeps them from it. */
   private keepToLine() {
     const { homes, ties, tiedTo, z } = this;
-    for (const { first, count, home, thickness } of this.strands) {
-      if (!home) continue;
+    for (const { first, count, home, thickness, rests } of this.strands) {
+      if (!home || rests) continue;
       const last = home.length / 3 - 1;
       for (let i = first; i < first + count; i++) {
         let near = Math.round(homes[i] as number);
@@ -438,6 +457,7 @@ export class Ropes {
       if (sum < least) [least, best] = [sum, i];
     }
     this.stays[best] = HELD;
+    this.wakeAll();
     this.prepare(this.total);
   }
 
@@ -446,6 +466,7 @@ export class Ropes {
     this.z[point * 3] = x;
     this.z[point * 3 + 1] = y;
     this.z[point * 3 + 2] = z;
+    this.wake(this.strands[this.strandOf[point] as number] as Strand);
   }
 
   /** Moves the last point of a strand, which always stays. */
@@ -462,6 +483,7 @@ export class Ropes {
 
   release(): void {
     this.stays.fill(0);
+    this.wakeAll();
     this.prepare(this.total);
   }
 
@@ -484,6 +506,7 @@ export class Ropes {
       }
       for (let i = first; i < first + count; i++) if (stays[i]) locked++;
     }
+    this.wakeAll();
     this.prepare(this.total);
     return locked;
   }
@@ -493,6 +516,7 @@ export class Ropes {
    * What contacts push stays, as strands would be pressed into each other without it.
    */
   loosen(): void {
+    this.wakeAll();
     this.went.fill(0);
     this.grips.fill(this.options.grip / 3);
   }
@@ -521,12 +545,125 @@ export class Ropes {
   round(most: number): void {
     this.grow();
     if (!this.keepsPoints) this.dropPoints();
-    if (this.hasMovedOn()) this.findPairs();
-    this.measure();
+    do {
+      if (this.hasMovedOn()) this.findPairs();
+      this.measure();
+    } while (this.wakeTouched());
+    if (this.rounds % STILL_ROUNDS === 0) this.letRest();
     this.pull(most);
     this.separate();
     this.move(most);
     if (this.rounds++ % this.options.slides === 0) this.slide();
+  }
+
+  /**
+   * Lets strands of limited length rest that have not moved for a while, unless they touch one that
+   * moves. Nothing changes for them until then, as rope at rest stays as it is.
+   */
+  private letRest() {
+    const { strands, strandOf, active, pairs, apart } = this;
+    if (this.order) return;
+    const resting = strands.map(
+      ({ rests, still, limit }) => rests || (limit !== undefined && still >= STILL_ROUNDS),
+    );
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const wakeBy = (a: number, b: number, canMove: () => boolean) => {
+        if (!resting[a] || resting[b] || strands[b]?.fixed || !canMove()) return;
+        resting[a] = false;
+        changed = true;
+      };
+      for (let n = 0; n < this.activeCount; n++) {
+        const a = strandOf[active[n * 2] as number] as number;
+        const b = strandOf[active[n * 2 + 1] as number] as number;
+        wakeBy(a, b, () => this.canPush(n, 0));
+        wakeBy(b, a, () => this.canPush(n, 1));
+      }
+      strands.forEach(({ partner }, a) => {
+        const b = strands.findIndex(({ name }) => name === partner);
+        if (b >= 0) wakeBy(a, b, () => true);
+      });
+    }
+    if (strands.every(({ rests }, i) => rests === resting[i])) return;
+    strands.forEach((strand, i) => {
+      strand.rests = resting[i] as boolean;
+    });
+    // Pairs that rest are not looked at any more. All of them are found again when one wakes.
+    const rests = (i: number) => {
+      const { rests, fixed } = strands[strandOf[i] as number] as Strand;
+      return rests || fixed;
+    };
+    let kept = 0;
+    for (let p = 0; p < this.pairCount; p++) {
+      const i = pairs[p * 2] as number;
+      const j = pairs[p * 2 + 1] as number;
+      if (rests(i) && rests(j)) continue;
+      pairs[kept * 2] = i;
+      pairs[kept * 2 + 1] = j;
+      apart[kept++] = apart[p] as number;
+    }
+    this.pairCount = kept;
+    this.measure();
+  }
+
+  /** How many strands rest now. */
+  get resting(): number {
+    return this.strands.filter(({ rests }) => rests).length;
+  }
+
+  /** Wakes strands that rest and are touched now. Returns whether pairs have to be found again. */
+  private wakeTouched(): boolean {
+    const { strands, strandOf, active } = this;
+    let isWoken = false;
+    for (const n of this.besideRest) {
+      for (const side of [0, 1] as const) {
+        const strand = strands[strandOf[active[n * 2 + side] as number] as number] as Strand;
+        if (!strand.rests || !this.canPush(n, side)) continue;
+        this.wake(strand);
+        isWoken = true;
+      }
+    }
+    return isWoken;
+  }
+
+  /**
+   * Whether a contact can move its first or its second piece. Sections of a rope that meet in a knot
+   * always touch there, but only with their ends, which stay.
+   */
+  private canPush(n: number, side: 0 | 1): boolean {
+    const { z, active, contact, free } = this;
+    const i = active[n * 2] as number;
+    const j = active[n * 2 + 1] as number;
+    const c = n * 6;
+    const s = contact[c + 3] as number;
+    const t = contact[c + 4] as number;
+    const [piece, at] = side === 0 ? [i, s] : [j, t];
+    const share = (1 - at) * (free[piece] as number) + at * (free[piece + 1] as number);
+    if (share < HARDLY) return false;
+    let gap = 0;
+    for (let axis = 0; axis < 3; axis++) {
+      const a = z[i * 3 + axis] as number;
+      const b = z[j * 3 + axis] as number;
+      const x = a + ((z[i * 3 + 3 + axis] as number) - a) * s;
+      const y = b + ((z[j * 3 + 3 + axis] as number) - b) * t;
+      gap += (x - y) * (x - y);
+    }
+    const least = TOUCHING * (contact[c + 5] as number);
+    return gap < least * least;
+  }
+
+  private wake(strand: Strand) {
+    strand.still = 0;
+    if (!strand.rests) return;
+    strand.rests = false;
+    this.searched = new Float64Array(0);
+    const partner = this.strands.find(({ name }) => name === strand.partner);
+    if (partner) this.wake(partner);
+  }
+
+  private wakeAll() {
+    for (const strand of this.strands) this.wake(strand);
   }
 
   /** Rope laid thinner than it is gets thicker, slowly enough for strands to make room. */
@@ -554,12 +691,12 @@ export class Ropes {
 
   /** Spreads the points of each strand evenly along it, as if rope ran without friction. */
   private slide() {
-    const { z, homes } = this;
+    const { z, homes, before: old } = this;
     for (const { first, count, rests, strand } of this.stretches) {
-      if (rests) continue;
+      if (rests || strand.rests) continue;
       const places = strand.home && homes.slice(first, first + count);
       const each = lengthOf(z, first, count) / (count - 1);
-      const old = z.slice(first * 3, (first + count) * 3);
+      for (let k = 0; k < count * 3; k++) old[k] = z[first * 3 + k] as number;
       let i = 0;
       let passed = 0;
       let piece = distanceOf(old, 0, 1);
@@ -594,6 +731,7 @@ export class Ropes {
       const { first, count, factor, limit } = stretch;
       // Rope that grows keeps its length. It would get too short where it is too thin to stop itself.
       const { home } = stretch.strand;
+      if (stretch.strand.rests) continue;
       if (stretch.rests || (this.growing > 0 && limit === undefined && !home)) continue;
       if (limit !== undefined) {
         // Pulls harder as long as it is too long, and less when it has rope to spare.
@@ -638,6 +776,7 @@ export class Ropes {
     room.fill(widest);
     this.knotted.fill(0);
     this.activeCount = 0;
+    this.besideRest.length = 0;
     // Pieces that cannot have come near enough yet neither push each other nor limit any movement.
     let far = widest;
     for (const { thickness } of strands) far = Math.max(far, CLOSE * thickness);
@@ -658,12 +797,12 @@ export class Ropes {
       if (near < (room[i + 1] as number)) room[i + 1] = near;
       if (near < (room[j] as number)) room[j] = near;
       if (near < (room[j + 1] as number)) room[j + 1] = near;
-      const touching =
-        ((strands[strandOf[i] as number] as Strand).thickness +
-          (strands[strandOf[j] as number] as Strand).thickness) /
-        2;
+      const a = strands[strandOf[i] as number] as Strand;
+      const b = strands[strandOf[j] as number] as Strand;
+      const touching = (a.thickness + b.thickness) / 2;
       if (distance < touching * 1.1) this.markKnot(i, j);
       if (distance >= touching * CLOSE) continue;
+      if (a.rests || b.rests) this.besideRest.push(n);
       contact[c + 5] = touching;
       active[n * 2] = i;
       active[n * 2 + 1] = j;
@@ -720,22 +859,15 @@ export class Ropes {
 
   /** Moves the wished places apart until nothing touches too deeply. */
   private separate() {
-    const {
-      wish,
-      push,
-      active,
-      activeCount,
-      contact,
-      looked,
-      changed,
-      outside,
-      free,
-      part,
-      total,
-    } = this;
+    const { wish, push, active, activeCount, contact, looked, changed, outside, free, part } = this;
     // Wished places include what contacts pushed before, so a rope at rest stays at rest.
-    for (let i = 0; i < total * 3; i++) wish[i] = (wish[i] as number) + (push[i] as number);
-    const before = push;
+    for (const { first, count, rests } of this.strands) {
+      if (rests) continue;
+      for (let k = first * 3; k < (first + count) * 3; k++) {
+        wish[k] = (wish[k] as number) + (push[k] as number);
+      }
+    }
+    const { before } = this;
     before.set(wish);
     // Most contacts do not push. Those are only looked at again once one of their pieces has moved.
     looked.fill(-1, 0, activeCount);
@@ -799,7 +931,8 @@ export class Ropes {
       this.looks++;
       if (part) {
         for (const { first, count, strand } of this.stretches) {
-          const { thickness } = strand;
+          const { thickness, rests } = strand;
+          if (rests) continue;
           for (let i = first + 1; i < first + count - 1; i++) {
             if ((changed[i] as number) <= (outside[i] as number)) continue;
             outside[i] = this.looks;
@@ -817,13 +950,16 @@ export class Ropes {
       }
       this.looks++;
     }
-    for (let i = 0; i < total; i++) {
-      let sum = 0;
-      for (let k = i * 3; k < i * 3 + 3; k++) {
-        push[k] = ((before[k] as number) - (wish[k] as number)) * this.options.memory;
-        sum += (push[k] as number) * (push[k] as number);
+    for (const { first, count, rests } of this.strands) {
+      if (rests) continue;
+      for (let i = first; i < first + count; i++) {
+        let sum = 0;
+        for (let k = i * 3; k < i * 3 + 3; k++) {
+          push[k] = ((before[k] as number) - (wish[k] as number)) * this.options.memory;
+          sum += (push[k] as number) * (push[k] as number);
+        }
+        this.touched[i] = sum > 1e-10 ? 1 : (this.touched[i] as number) * 0.8;
       }
-      this.touched[i] = sum > 1e-10 ? 1 : (this.touched[i] as number) * 0.8;
     }
   }
 
@@ -837,6 +973,7 @@ export class Ropes {
   private limitBends() {
     const { wish, free } = this;
     for (const { first, count, strand } of this.stretches) {
+      if (strand.rests) continue;
       const { thickness } = strand;
       const spacing = lengthOf(this.z, first, count) / (count - 1);
       const reach = Math.max(1, Math.round((this.options.bend * thickness) / spacing));
@@ -884,32 +1021,38 @@ export class Ropes {
 
   /** Goes towards the wished places, but never so far that two strands could get through each other. */
   private move(most: number) {
-    const { z, wish, room, free, total } = this;
+    const { z, wish, room, free } = this;
     let furthest = 0;
-    for (let i = 0; i < total; i++) {
-      if (!free[i]) continue;
-      const k = i * 3;
-      const x = (wish[k] as number) - (z[k] as number);
-      const y = (wish[k + 1] as number) - (z[k + 1] as number);
-      const w = (wish[k + 2] as number) - (z[k + 2] as number);
-      const distance = Math.sqrt(x * x + y * y + w * w);
-      const { thickness } = this.strands[this.strandOf[i] as number] as Strand;
-      const calm = (this.touched[i] as number) > 0.5 ? this.options.calm : 1;
-      const limit = Math.min(most, SAFE * (room[i] as number), calm * thickness);
-      const by = distance > limit ? limit / distance : 1;
-      shift(z, k, x, y, w, by);
-      // A point that keeps going the same way may go faster. One that turns back has to slow down.
-      const { went, grips } = this;
-      const same =
-        x * (went[k] as number) + y * (went[k + 1] as number) + w * (went[k + 2] as number);
-      went[k] = x;
-      went[k + 1] = y;
-      went[k + 2] = w;
-      grips[i] =
-        same > 0
-          ? Math.max(this.options.loosest, (grips[i] as number) * FASTER)
-          : Math.min(this.options.grip, (grips[i] as number) * SLOWER);
-      furthest = Math.max(furthest, distance * by);
+    for (const strand of this.strands) {
+      if (strand.rests || strand.fixed) continue;
+      const { first, count, thickness } = strand;
+      let own = 0;
+      for (let i = first; i < first + count; i++) {
+        if (!free[i]) continue;
+        const k = i * 3;
+        const x = (wish[k] as number) - (z[k] as number);
+        const y = (wish[k + 1] as number) - (z[k + 1] as number);
+        const w = (wish[k + 2] as number) - (z[k + 2] as number);
+        const distance = Math.sqrt(x * x + y * y + w * w);
+        const calm = (this.touched[i] as number) > 0.5 ? this.options.calm : 1;
+        const limit = Math.min(most, SAFE * (room[i] as number), calm * thickness);
+        const by = distance > limit ? limit / distance : 1;
+        shift(z, k, x, y, w, by);
+        // A point that keeps going the same way may go faster. One that turns back has to slow down.
+        const { went, grips } = this;
+        const same =
+          x * (went[k] as number) + y * (went[k + 1] as number) + w * (went[k + 2] as number);
+        went[k] = x;
+        went[k + 1] = y;
+        went[k + 2] = w;
+        grips[i] =
+          same > 0
+            ? Math.max(this.options.loosest, (grips[i] as number) * FASTER)
+            : Math.min(this.options.grip, (grips[i] as number) * SLOWER);
+        own = Math.max(own, distance * by);
+      }
+      strand.still = own > STILL || this.growing > 0 ? 0 : strand.still + 1;
+      furthest = Math.max(furthest, own);
     }
     this.moved = furthest;
   }
@@ -971,8 +1114,17 @@ export class Ropes {
         }
       }
     }
+    // Rope that rests is not among the pairs of others that rest. So it is only listed.
+    for (const { first, count, rests } of strands) {
+      if (!rests) continue;
+      for (let i = first; i < first + count - 1; i++) {
+        const h = hash(place(i * 3), place(i * 3 + 1), place(i * 3 + 2));
+        next[i] = heads[h] as number;
+        heads[h] = i;
+      }
+    }
     for (const strand of strands) {
-      if (this.order && strand.fixed) continue;
+      if (strand.rests || (this.order && strand.fixed)) continue;
       const { first, count, thickness, fixed } = strand;
       const bend = SAME_BEND * thickness;
       let behind = 0;
@@ -1016,7 +1168,8 @@ export class Ropes {
               const isAfter = this.order !== undefined && j > i;
               if (!isAfter || (passed[j] as number) - (passed[i + 1] as number) < bend) continue;
             }
-            if (fixed && (strands[s] as Strand).fixed) continue;
+            const { fixed: isFixed, rests } = strands[s] as Strand;
+            if (fixed && (isFixed || rests)) continue;
             // Most are too far away, which the middles of both pieces show already.
             const b = j * 3;
             const fx = mx - (z[b] as number) - (z[b + 3] as number);
@@ -1257,7 +1410,7 @@ export function spread(points: ArrayLike<number>, spacing: number): Float64Array
  * The nearest places of two pieces. Writes the direction from the second to the first, the place on
  * each piece from 0 to 1, and the distance.
  */
-export function nearest(z: ArrayLike<number>, i: number, j: number, out: Float64Array, o: number) {
+export function nearest(z: Float64Array, i: number, j: number, out: Float64Array, o: number) {
   const a = i * 3;
   const b = j * 3;
   const ax = (z[a + 3] as number) - (z[a] as number);
