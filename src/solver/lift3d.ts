@@ -344,7 +344,7 @@ function heldLoops(line: RopeLine, part: ShapePart, width: number): Range[] {
     at: lengthAt(meet.at),
     with: lengthAt(meet.with),
   }));
-  return findThreaded(own, 4 * width).flatMap(({ from, to }) => {
+  return findThreaded(own, 4 * width, width / 4).flatMap(({ from, to }) => {
     const by = Math.min(1.5 * width, (to - from) / 2);
     const first = passed.findIndex((length) => length >= from + by);
     const last = passed.findLastIndex((length) => length <= to - by);

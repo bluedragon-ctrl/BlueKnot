@@ -22,9 +22,15 @@ export interface Threaded<M> {
 /**
  * Finds loops of a rope pulled through another loop of it: over one side of that loop and under
  * the other, or the other way round. In a tight knot, other crossings can come between those of
- * one side, so all within `size` of each other are compared. `own` are the rope's crossings with itself.
+ * one side, so all within `size` of each other are compared. Both sides can be crossed at almost the
+ * same place there, in either order, so `slack` is how far the order may be wrong. `own` are the
+ * rope's crossings with itself.
  */
-export function findThreaded<M extends Meet>(own: readonly M[], size: number): Threaded<M>[] {
+export function findThreaded<M extends Meet>(
+  own: readonly M[],
+  size: number,
+  slack = 0,
+): Threaded<M>[] {
   // Either the later or the earlier part of the rope can be the loop pulled through.
   return [true, false].flatMap((isLater) => {
     const sorted = own
@@ -50,8 +56,14 @@ export function findThreaded<M extends Meet>(own: readonly M[], size: number): T
     );
     return pairs.flatMap((outer) =>
       pairs
-        .filter((p) => p.from > outer.from && p.to < outer.to && p.under !== outer.under)
-        .map(({ meets, from, to }) => ({ meets: [...outer.meets, ...meets], from, to })),
+        .filter(
+          (p) => p.from > outer.from - slack && p.to < outer.to + slack && p.under !== outer.under,
+        )
+        .map(({ meets, from, to }) => ({
+          meets: [...outer.meets, ...meets],
+          from: Math.max(from, outer.from),
+          to: Math.min(to, outer.to),
+        })),
     );
   });
 }
