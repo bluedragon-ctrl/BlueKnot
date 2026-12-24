@@ -146,15 +146,37 @@ Decided by the user on 23 December 2026: ropes in 3D stay, and the older way goe
    - [x] `dragPart.ts` and `movePart.ts` (0.15.0). Parts of the red rope are moved in 3D. `passing.ts` stays, much shorter, as it remembers the choice of over or under.
    - [ ] `settle.ts`, `sections.ts` and most of `stackRopes.ts`, when the blue ropes work in 3D too. Until then, stacking also says what is over and under where the 3D solver starts.
 
-## Next: knots that lock
+## Next: clean up the ropes with a command
 
-What is left of the second step of `ROPES3D.md`. Moving a part works in 3D since 0.15.0 (`move3d.ts`). Start with the user's review of it, and fix what feels wrong first.
+Suggested by the user on 24 December 2026, who sees rope with sharp angles or odd shapes at times. Chosen as the next step the same day, to be started in a fresh session. A button smooths and tidies the ropes as they lie now: it rounds sharp bends and pushes strands apart that are inside each other. Unlike Tighten, it takes out no slack, and the tie stays the same.
+
+Start with the user's reviews of 0.16.0 and 0.17.0, and any problem reports in Downloads.
+
+- [ ] Collect bad cases first, as tests that fail. Known ones are among the weak points:
+  - small folds after moving red rope in a loop around the blue ropes, or against one of their knots
+  - red rope moved back into its own tight knot, up to 100% inside
+  - doubled red rope laid back up towards its own hook, 30 to 90% inside
+  - pinched bends in the loop of a slipped knot of doubled 4 mm rope, and sharp corners in rope as it was drawn
+- [ ] Try it as a script before building anything. `liftRopes`, rounds of `Ropes`, then `lowerRopes`, as `tighten3D` does. The red strands get their present length as `limit`, so that nothing pulls them short. `pullEnd.ts` does that already. Bends and contacts are worked out in every round anyway.
+- [ ] Measure before and after with `deepest` and `sharpest` in `strandLooks.ts`, `folds` in `handTying.ts`, and `asDrawn` and `asTight` for the knot. It must never change the knot or the order of crossings, and tidy rope must hardly move.
+- [ ] Strands that went right through each other: the solver pushes them apart the shortest way, which can be the wrong side. Crossing data says which side is right. `growsTo` lays rope thin first for that reason, and `Order` in `ropes3d.ts` can tell each pair which one goes over. Try both.
+- [ ] Decide when it is done: when nothing moves much any more, with a limit on the rounds.
+- [ ] A step of its own in the tie, with its rounds, as for `tighten`. It has to replay exactly. It can take seconds, so it runs beside the drawing like Tighten (`calculator.ts`, `needsPulling` in `looseRopes.ts`).
+- [ ] A "Clean up" button with a shortcut, and a message that says what it did, or that nothing needed it. C is free.
+- [ ] **Stop for review.** Then decide with the user whether it should also run by itself after each move. Proposed: only the button at first, so that the user sees what it changes.
+
+Pins and locked knots stay where they are. If a locked knot is itself badly shaped, say so instead of changing it. Blue sections that nothing holds may need it too, but start with the red rope and what it touches.
+
+Still fix the causes where they are found, such as folds when red rope is moved against a blue knot. The command is no reason to leave them.
+
+## Then: knots that lock
+
+What is left of the second step of `ROPES3D.md`. Moving a part works in 3D since 0.15.0 (`move3d.ts`).
 
 - [x] Dragging the end pulls hooked blue ropes again (0.16.0). Decided by the user on 24 December 2026.
 - [x] Lock knots with a check beside them, in a mode for pins and locks (0.17.0). Suggested by the user on 24 December 2026, instead of knots that lock by themselves.
 - [ ] Move a locked knot as a whole, by its own rope. `Ropes.lock` keeps the shape of a knot, tested by `npm run ropes3d:locked`, but not yet while it moves. Decide after the user's review of locks that stay.
 - [ ] Speed: doubled 4 mm rope. Skip rope that rests, and use fewer points where rope is straight. `ROPES3D.md` lists what to try. Looking for touching rope is still the largest part, then pushing it apart.
-- [ ] Rope moved against a knot of the blue ropes: folds, and strands sinking in. See the weak points of moving.
 - [ ] **Stop for review.**
 
 Decided by the user:
@@ -200,16 +222,11 @@ Order may change after each review.
    - Decide between Space, the right button and automatic turning at the edge.
    - Click a crossing to swap over and under afterwards.
    - Light the side facing the camera. The back of the object is dark while wrapping.
-4. **Clean up the ropes with a command.** Suggested by the user on 24 December 2026, as rope sometimes gets sharp angles or odd shapes. A button runs the 3D solver on the ropes as they lie: it rounds sharp bends and pushes overlapping strands apart, without taking out slack. Pins and locked knots stay.
-   - Should fix small folds and pinched bends. Strands that went right through each other may need something else, as the solver cannot tell which side they came from. Crossing data can.
-   - It is a step of its own, stored with its rounds like tightening, so that it replays exactly.
-   - Still fix the causes where they are found. Try it on problem reports of bad places.
-   - Open: whether it also runs by itself after each move.
-5. **Lock, slack and tightness.** Lock a finished blue section, show the remaining slack, adjust tightness. The red rope can be pinned since 0.12.0. Pinning while holding a rope could be a click with another button, as in Marvelous Designer.
-6. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
-7. **Save and load.** In the browser, plus export and import as a file.
-8. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
-9. **Feel review.** Decide: continue, tune more, or change the approach.
+4. **Lock, slack and tightness.** Lock a finished blue section, show the remaining slack, adjust tightness. The red rope can be pinned since 0.12.0. Pinning while holding a rope could be a click with another button, as in Marvelous Designer.
+5. **Undo and replay.** Both must give the same result. A wrap or a mirrored pull is one step already.
+6. **Save and load.** In the browser, plus export and import as a file.
+7. **Sliding knots.** Try them against fixed knots and compare the feel. Needs grip and movable nodes in the solver.
+8. **Feel review.** Decide: continue, tune more, or change the approach.
 
 ## Later
 
