@@ -28,7 +28,15 @@ export interface RopeSpec {
 }
 
 export type Step =
-  PlaceStep | KnotStep | PullStep | WrapStep | TightenStep | MoveStep | PinStep | UnpinStep;
+  | PlaceStep
+  | KnotStep
+  | PullStep
+  | WrapStep
+  | TightenStep
+  | PullEndStep
+  | MoveStep
+  | PinStep
+  | UnpinStep;
 
 /** Lays a rope on the object, held at both ends. */
 export interface PlaceStep {
@@ -104,6 +112,18 @@ export interface TightenStep {
   readonly rounds?: number;
   /** Pulled until nothing more came out, however long that takes. */
   readonly tight?: boolean;
+}
+
+/**
+ * Drags the end of a tightened rope, so that the ropes it is hooked on open. The rope keeps its
+ * length. What is laid once they are stretched is a `WrapStep` of its own.
+ */
+export interface PullEndStep {
+  readonly id: string;
+  readonly do: 'pullEnd';
+  readonly rope: string;
+  /** Where the hand was, and for how many rounds of the solver the ropes followed it there. */
+  readonly hand: readonly { readonly to: SurfacePosition; readonly rounds: number }[];
 }
 
 /**

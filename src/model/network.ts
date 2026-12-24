@@ -7,6 +7,7 @@ import type {
   PinStep,
   PlaceStep,
   Pull,
+  PullEndStep,
   PullStep,
   RopeSpec,
   Tie,
@@ -59,6 +60,12 @@ export type LooseChange =
       readonly rounds?: number | undefined;
       readonly tight?: boolean | undefined;
       /** Pulls made before this, as they decide where the other ropes were. */
+      readonly pulls: readonly Pull[];
+    }
+  | {
+      readonly kind: 'pullEnd';
+      readonly hand: PullEndStep['hand'];
+      /** As for tightening. */
       readonly pulls: readonly Pull[];
     }
   | {
@@ -120,7 +127,7 @@ export class StepError extends Error {
   }
 }
 
-type LooseStep = WrapStep | TightenStep | MoveStep | PinStep | UnpinStep;
+type LooseStep = WrapStep | TightenStep | PullEndStep | MoveStep | PinStep | UnpinStep;
 
 /** Carries out the steps of a tie and returns the resulting rope network. */
 export function buildNetwork(tie: Tie): Network {
@@ -237,6 +244,13 @@ export function buildNetwork(tie: Tie): Network {
     changeLoose(step, { kind: 'tighten', amount, rounds, tight, pulls: [...pulls.values()] });
   };
 
+  const pullEnd = (step: PullEndStep) => {
+    const { hand } = step;
+    if (hand.length === 0) throw new StepError(step.id, 'the hand needs at least one place');
+    changeLoose(step, { kind: 'pullEnd', hand, pulls: [...pulls.values()] });
+    // The end can stop short of the hand. Working out the ropes puts it where it really is.
+  };
+
   const move = (step: MoveStep) => {
     const { at, to, passing = [] } = step;
     if (!(at >= 0)) throw new StepError(step.id, 'a place cannot be before the start');
@@ -261,6 +275,7 @@ export function buildNetwork(tie: Tie): Network {
     else if (step.do === 'pull') pull(step);
     else if (step.do === 'wrap') wrap(step);
     else if (step.do === 'move') move(step);
+    else if (step.do === 'pullEnd') pullEnd(step);
     else if (step.do === 'pin') pin(step);
     else if (step.do === 'unpin') unpin(step);
     else tighten(step);

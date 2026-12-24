@@ -6,6 +6,7 @@ import type { RopeLine } from './layRopes.ts';
 import { stillInSpace } from './lift3d.ts';
 import { takePart } from './move3d.ts';
 import { addPlaces, lengthBefore, placeAt } from './places.ts';
+import { type HandPlace, pullEnd } from './pullEnd.ts';
 import { distanceBetween, type Route } from './route.ts';
 import { tighten3D } from './tighten3d.ts';
 
@@ -76,7 +77,7 @@ export function needsPulling(network: Network, cache: LooseCache): boolean {
     if (!section.route || !section.laidEnd) return false;
     const keys = cacheKeys(network, section);
     return section.changes?.some(
-      (change, i) => change.kind === 'tighten' && !cache.has(keys[i] as string),
+      ({ kind }, i) => (kind === 'tighten' || kind === 'pullEnd') && !cache.has(keys[i] as string),
     );
   });
 }
@@ -201,6 +202,15 @@ function carryOut(
     const until = tight ? {} : rounds === undefined ? { amount } : { rounds };
     return tighten3D({ network: then, part, rope, others: settledRopes(then) }, until);
   }
+  if (change.kind === 'pullEnd') {
+    const then = withLooseRope({ ...network, pulls: change.pulls }, rope, before);
+    const others = settledRopes(then).filter((line) => !line.along);
+    // With another thickness, there may be nothing left to pull. Then the end just goes there.
+    return (
+      pullEnd({ network: then, part, rope, others }, change.hand) ??
+      endAt(before, (change.hand.at(-1) as HandPlace).to)
+    );
+  }
   if (change.kind === 'move') {
     const then = withLooseRope({ ...network, pulls: change.pulls }, rope, before);
     const others = settledRopes(then).filter((line) => !line.along);
@@ -214,8 +224,15 @@ function carryOut(
   return { ...after, space: stillInSpace(before, after.route) };
 }
 
+/** The same rope with its end elsewhere. */
+function endAt(before: LooseRope, end: SurfacePosition): LooseRope {
+  const { route, space = [] } = before;
+  const path = [...route.path.slice(0, -1), end];
+  return { ...before, route: { ...route, path }, space: space.slice(0, path.length) };
+}
+
 function changeLaid(
-  change: Exclude<LooseChange, { kind: 'tighten' | 'move' }>,
+  change: Exclude<LooseChange, { kind: 'tighten' | 'move' | 'pullEnd' }>,
   { route, crossings, openings = [], pins = [] }: LooseRope,
   part: ShapePart,
 ): LooseRope {
