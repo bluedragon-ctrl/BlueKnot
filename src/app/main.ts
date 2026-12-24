@@ -15,7 +15,6 @@ const container = document.querySelector<HTMLElement>('#view');
 const status = document.querySelector<HTMLElement>('#status');
 const versionLabel = document.querySelector<HTMLElement>('#version');
 const mirror = document.querySelector<HTMLInputElement>('#mirror');
-const under = document.querySelector<HTMLInputElement>('#under');
 const stop = document.querySelector<HTMLInputElement>('#stop');
 const pin = document.querySelector<HTMLInputElement>('#pin');
 const singleBlue = document.querySelector<HTMLInputElement>('#single-blue');
@@ -28,7 +27,6 @@ if (
   !status ||
   !versionLabel ||
   !mirror ||
-  !under ||
   !stop ||
   !pin ||
   !singleBlue ||
@@ -134,7 +132,6 @@ try {
   });
   const dragging = connectDragging(created, tying, cylinder, {
     isMirrored: () => mirror.checked,
-    isUnder: () => under.checked,
     isStopping: () => stop.checked,
     isPinning: () => pin.checked,
     // While tightening, a drag rotates the view.
@@ -149,7 +146,6 @@ try {
   });
   tighten.disabled = false;
   mirror.disabled = false;
-  under.disabled = false;
   stop.disabled = false;
   pin.disabled = false;
   connectShortcuts({

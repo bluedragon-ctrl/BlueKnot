@@ -6,23 +6,22 @@ export type Meeting = 'over' | 'under' | 'stop';
 /** A stored choice applies to a meeting this close to it along the other rope, in centimetres. */
 const SAME_MEETING = 8;
 /** Contacts this close to each other along the other rope belong together, in centimetres. */
-const TOGETHER = 3;
+const TOGETHER = 8;
+/** Further away, up to this, a new one still goes the same way as the nearest known one. */
+const SAME_WAY = 16;
 
 /** One stretch of another rope that the held rope may pass. */
 export interface Passage extends Passing {
   /** The stretch of the other rope touched so far. */
   from: number;
   to: number;
-  /** Whether the held rope really crossed it, at least for a moment. */
-  crossed: boolean;
-  /** It should go under, but a knot is in the way. */
-  blocked: boolean;
 }
 
 export interface Passages {
+  readonly meeting: Meeting;
   readonly list: readonly Passage[];
-  /** The passage that this place of a rope belongs to, except those in `behind`. */
-  find(rope: string, at: number, behind?: ReadonlySet<Passage>): Passage | undefined;
+  /** The passage that this place of a rope belongs to. */
+  find(rope: string, at: number): Passage | undefined;
   /** A new one, if the held rope may pass here. */
   open(rope: string, at: number): Passage | undefined;
 }
@@ -35,16 +34,12 @@ export function createPassages(known: readonly Passing[], meeting: Meeting): Pas
   const list: Passage[] = [];
   const unused = new Set(known);
   return {
+    meeting,
     list,
-    find(rope, at, behind) {
-      let passage: Passage | undefined;
-      let nearest = TOGETHER;
-      for (const p of list) {
-        const away = Math.max(p.from - at, at - p.to, 0);
-        if (p.rope !== rope || away >= nearest || behind?.has(p)) continue;
-        nearest = away;
-        passage = p;
-      }
+    find(rope, at) {
+      const near = list.filter((p) => Math.max(p.from - at, at - p.to) <= TOGETHER);
+      // Within reach of several, the one that was met closest to here counts.
+      const passage = nearestTo(near, rope, at, Number.POSITIVE_INFINITY);
       if (passage) {
         passage.from = Math.min(passage.from, at);
         passage.to = Math.max(passage.to, at);
@@ -52,17 +47,30 @@ export function createPassages(known: readonly Passing[], meeting: Meeting): Pas
       return passage;
     },
     open(rope, at) {
-      let nearest: Passing | undefined;
-      for (const p of unused) {
-        const away = p.rope === rope ? Math.abs(p.at - at) : Number.POSITIVE_INFINITY;
-        if (away < (nearest ? Math.abs(nearest.at - at) : SAME_MEETING)) nearest = p;
-      }
-      if (nearest) unused.delete(nearest);
+      const stored = nearestTo(unused, rope, at, SAME_MEETING);
+      if (stored) unused.delete(stored);
       else if (meeting === 'stop') return undefined;
-      const under = nearest?.under ?? meeting === 'under';
-      const passage = { rope, at, under, from: at, to: at, crossed: false, blocked: false };
+      const under = (stored ?? nearestTo(list, rope, at, SAME_WAY))?.under ?? meeting === 'under';
+      const passage = { rope, at, under, from: at, to: at };
       list.push(passage);
       return passage;
     },
   };
+}
+
+function nearestTo<P extends Passing>(
+  all: Iterable<P>,
+  rope: string,
+  at: number,
+  within: number,
+): P | undefined {
+  let nearest: P | undefined;
+  let least = within;
+  for (const p of all) {
+    const away = Math.abs(p.at - at);
+    if (p.rope !== rope || away >= least) continue;
+    nearest = p;
+    least = away;
+  }
+  return nearest;
 }

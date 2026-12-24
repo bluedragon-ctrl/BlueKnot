@@ -185,7 +185,7 @@ Current limits:
 - Blue ropes are strands too, and give way. A place the user pulled stays, with its own length on each side. Sections of one blue rope ignore each other and their knots.
 - The two strands of a doubled rope pull each other gently when they drift apart. This keeps the centre line meaningful, which the rest of the app works with.
 - Held are the ends, pins, and the loop of a slipped knot: a loop of the rope pulled through another loop of it, over one side and under the other. Real rope holds it by friction. Knots do not lock by themselves yet.
-- The result is stored in the network as places in space (`InSpace`), one for each place of the path, and as openings of the blue ropes. Stacking leaves both alone. Dragging the end or moving a part keeps the places that did not change. New and moved rope lies on the surface as before, comes down gently from the rest, and is lifted again by the next press.
+- The result is stored in the network as places in space (`InSpace`), one for each place of the path, and as openings of the blue ropes. Stacking leaves both alone. Dragging the end or moving a part keeps the places that did not change. New rope lies on the surface, comes down gently from the rest, and is lifted by the next press. Moved rope keeps the places in space that the move gave it, except where it newly goes under something.
 - Dragging the end does not pull blue ropes. Only the button does.
 - The end of the rope can touch another rope without crossing it. That is remembered with the user's choice of over or under, for when the end is dragged on.
 - What a hooked rope did to the blue ropes is an **opening**: how those sections lie at the end. It belongs to the network, not to the tie, and is worked out again from the steps. A later direct pull on the section replaces it. It also ends when the hook is dragged back.
@@ -197,15 +197,12 @@ Current limits:
 - A hand moves pinned rope like any other, and the pin moves along. Picking the rope up from its end removes the pins on it.
 - Pins belong to the network, counted along the path like crossings, and are worked out again from the steps.
 
-**Moving a part of the loose rope** is in `src/solver/movePart.ts`, with the rounds in `dragPart.ts`. Here the rope is still a line on the surface, which slides in small rounds. It is what is left of the older way of tightening, and goes once parts are moved in 3D.
+**Moving a part of the loose rope** is in `src/solver/move3d.ts`. It works with the same strands in 3D as tightening, but only for the rope near the hand.
 
-- Crossings are followed from round to round. Two crossings with the same rope, both over or both under, with the rope turning back in between, hold nothing and may disappear together, but only side by side. One over and one under is a hook: the rope has to keep reaching around. The same goes for the rope with itself.
-- Three crossings where each rope lies on the next, as in a half hitch, are kept apart, since they cannot slide through each other.
-- Without a crossing, ropes stop each other sideways. Knots and both ends of the rope are obstacles too.
-- If a crossing would still get lost, the rope there goes back and stays fixed.
-- No strand bends to a radius smaller than its thickness (`src/solver/bend.ts`). For the centre line of a doubled rope this is one and a half times the thickness.
-- Crossings are found on a flat map of the surface (`toMap` of a shape), where every piece is compared in the same way. Ropes running almost along each other are then never counted as crossing once too often or too little. Extra pairs of crossings right beside a known one mean nothing and are not followed. They are stored as `idle`, only so that drawing knows which rope is on top there.
-- Rope within about 6 cm and two rope widths of the held place follows it, less the further away it is. Everything else stays exactly where it is, as if it had full grip. As a loop is pulled out, its sides are left behind.
+- The held place goes to the target in small steps. After each, the strands near it push each other apart and come to rest. If the held place cannot get there without cutting into something, it takes smaller steps, and then stops.
+- Over and under never comes from how strands happen to lie. Every meeting of two ropes has a side, taken from the crossings, and the solver keeps the strands in that order (`order` in `ropes3d.ts`).
+- Turning back over a short piece of itself is a kink, not a loop. Slack that would make one is taken out.
+- Rope within about 6 cm and one rope width of the held place is free to follow it. Everything else stays exactly where it is, as if it had full grip. As a loop is pulled out, its sides are left behind.
 - Both ends stay. The rope gets longer with rope that was not laid yet, and is taut when that is used up.
 - Crossings it has stay. Only a loop lying on or under a rope can come off it. Other ropes never move, not even hooked ones.
 - A loop passes over ropes it meets, or under them with Shift. That makes two new crossings. `src/solver/passing.ts` keeps the choice for each rope from the moment it is crossed until the rope is moved back. With "Stop at ropes" the rope stops there instead.
@@ -315,7 +312,7 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Left-drag along the loose rope with the "Pin rope" switch on, or P | Pin that stretch |
 | Left-drag elsewhere, right-drag anywhere | Rotate |
 | Wheel | Zoom |
-| Shift while dragging the loose rope, or the "Go under" switch | Pass under the next rope instead of over it |
+| Shift while dragging the loose rope | Pass under the next rope instead of over it |
 | "Stop at ropes" switch, or O | A moved part of the loose rope stops at ropes instead of passing them |
 | Space or the right button while holding a rope | The rope waits, the mouse rotates the view |
 | Hold the Tighten button or T | Take slack out of the loose rope. A click or tap takes out about 2 cm. Dragging meanwhile rotates the view |

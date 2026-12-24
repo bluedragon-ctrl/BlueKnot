@@ -29,9 +29,10 @@ import {
   stillPinned,
   withLooseRope,
 } from '../solver/looseRopes.ts';
-import { lengthBefore, movePart } from '../solver/movePart.ts';
+import { takePart } from '../solver/move3d.ts';
 import { currentOpenings, settleNetwork, withOpenings } from '../solver/openings.ts';
 import type { Meeting } from '../solver/passing.ts';
+import { lengthBefore } from '../solver/places.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
 import { type Calculator, calculateHere, type Pulled } from './calculator.ts';
@@ -347,13 +348,10 @@ export function createTying(
     const total = base.ropes.get(rope)?.length ?? 0;
     const old = looseRope(base, rope);
     const at = lengthBefore(part, old.route, from);
-    const input = {
-      network: base,
-      part,
-      rope,
-      ...old,
-      others: others.filter((line) => !line.along),
-    };
+    const move = takePart(
+      { network: base, part, rope, others: others.filter((line) => !line.along) },
+      at,
+    );
     const nearest = old.route.path[Math.round(from) - 1] ?? old.route.start;
     let around = 0;
     let previous = nearest.u;
@@ -382,12 +380,8 @@ export function createTying(
         if (Math.abs(around) > FURTHEST) return state;
         // Always from where the rope was taken, so moving back undoes everything.
         // Crossed ropes keep their choice until the rope is moved back. Others get the current one.
-        const known = (met?.passing ?? []).flatMap((p) => {
-          if (met?.crossed.includes(p)) return [p];
-          return stop ? [] : [{ ...p, under }];
-        });
-        const moved = movePart(input, at, to, known, meeting);
-        shown = { ...moved, space: stillInSpace(old, moved.route) };
+        const moved = move(to, met?.crossed ?? [], meeting);
+        shown = moved;
         met = moved;
         const { passing } = moved;
         step = { id: `u${nextId}`, do: 'move', rope, at, to, passing };

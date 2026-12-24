@@ -2,12 +2,15 @@ import type { SurfacePosition } from '../model/geometry.ts';
 import type { InSpace, LooseChange, Network, Opening, Pin, Section } from '../model/network.ts';
 import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
-import { SPACING } from './dragPart.ts';
 import type { RopeLine } from './layRopes.ts';
 import { stillInSpace } from './lift3d.ts';
-import { addPlaces, lengthBefore, movePart, placeAt } from './movePart.ts';
+import { takePart } from './move3d.ts';
+import { addPlaces, lengthBefore, placeAt } from './places.ts';
 import { distanceBetween, type Route } from './route.ts';
 import { tighten3D } from './tighten3d.ts';
+
+/** Pins hold places of the path, so there have to be some this close, in centimetres. */
+const SPACING = 0.75;
 
 /** How the loose part of a rope lies. */
 export interface LooseRope {
@@ -198,17 +201,23 @@ function carryOut(
     const until = tight ? {} : rounds === undefined ? { amount } : { rounds };
     return tighten3D({ network: then, part, rope, others: settledRopes(then) }, until);
   }
-  const after = changeLaid(change, before, rope, network, part, settledRopes);
+  if (change.kind === 'move') {
+    const then = withLooseRope({ ...network, pulls: change.pulls }, rope, before);
+    const others = settledRopes(then).filter((line) => !line.along);
+    return takePart({ network: then, part, rope, others }, change.at)(
+      change.to,
+      change.passing,
+      'stop',
+    );
+  }
+  const after = changeLaid(change, before, part);
   return { ...after, space: stillInSpace(before, after.route) };
 }
 
 function changeLaid(
-  change: Exclude<LooseChange, { kind: 'tighten' }>,
+  change: Exclude<LooseChange, { kind: 'tighten' | 'move' }>,
   { route, crossings, openings = [], pins = [] }: LooseRope,
-  rope: string,
-  network: Network,
   part: ShapePart,
-  settledRopes: SettledRopes,
 ): LooseRope {
   if (change.kind === 'pin') {
     // Pins hold whole places, so there have to be enough of them.
@@ -221,12 +230,6 @@ function changeLaid(
     const at = placeAt(part, route, change.at);
     const removed = nearestPin(pins, at);
     return { route, crossings, openings, pins: pins.filter((pin) => pin !== removed) };
-  }
-  if (change.kind === 'move') {
-    const then = { ...network, pulls: change.pulls, openings };
-    const others = settledRopes(then).filter((line) => !line.along);
-    const input = { network: then, part, rope, route, crossings, pins, others };
-    return movePart(input, change.at, change.to, change.passing);
   }
   let kept = 0;
   let passed = 0;

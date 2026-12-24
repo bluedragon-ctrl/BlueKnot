@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bendRadius, keepRound, spreadEvenly } from './bend.ts';
+import { bendRadius, keepRound } from './bend.ts';
 
 describe('bends', () => {
   const radius = bendRadius({ id: 'P', strands: 2, thickness: 1, length: 100 });
@@ -13,7 +13,6 @@ describe('bends', () => {
     const points = Float64Array.from(flat);
     for (let round = 0; round < 400; round++) {
       keepRound(points, 0, 41, radius, free, 0.1, round % 2 === 0);
-      spreadEvenly(points, 0, 41, free, round % 2 === 0);
     }
     const x = Array.from({ length: 42 }, (_, i) => points[i * 3] as number);
     expect(Math.max(...x) - Math.min(...x)).toBeGreaterThan(2 * radius * 0.9);

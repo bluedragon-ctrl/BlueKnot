@@ -68,7 +68,8 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     { name: 'a turn', places: WRAP, share: 0.45, du: 0, dv: -0.08 },
     { name: 'a hook', places: HOOK, share: 0.45, du: -0.1, dv: 0 },
     { name: 'an overhand knot', places: OVERHAND, share: 0.6, du: -0.12, dv: 0.12 },
-    { name: 'a loop around the blue ropes', places: AROUND_BLUE, share: 0.4, du: 0, dv: 0.12 },
+    // Not as far as where its end goes under the blue ropes. Held rope lies on top of all that there.
+    { name: 'a loop around the blue ropes', places: AROUND_BLUE, share: 0.4, du: 0, dv: 0.08 },
   ])('keeps the crossings of $name, on release and replay too', ({ places, share, du, dv }) => {
     for (const tight of [false, true]) {
       const tying = make(places);
@@ -94,11 +95,11 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
     const tying = make(OVERHAND);
     const [used, old] = [ropeUsed(tying), loose(tying).route.path];
     const { moveBy, from } = take(tying, 0.6);
-    // Not quite to its first part, where it would stop.
-    const state = moveBy(-0.11, 0.11);
+    // Not quite to its first part, where it would stop. Thick doubled rope needs some room there.
+    const state = moveBy(-0.08, 0.08);
     expect(state).toMatchObject({ taut: false, part: { stopped: false } });
     expect(
-      distanceBetween(cylinder, heldAt(tying, state), at(from.u - 0.11, from.v + 0.11)),
+      distanceBetween(cylinder, heldAt(tying, state), at(from.u - 0.08, from.v + 0.08)),
     ).toBeLessThan(0.1);
     expect(ropeUsed(tying)).toBeGreaterThan(used + 5);
     const now = loose(tying).route.path;
@@ -121,7 +122,9 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
 
   it('stops at a rope it does not cross', () => {
     const tying = make([START, [0.1, 0.4]]);
-    const { moveBy } = take(tying, 0.4);
+    // Between two knots, as these are wider than the ropes.
+    const { moveBy, from } = take(tying, 0.55);
+    expect(Math.abs(from.v - 0.625)).toBeLessThan(0.06);
     const state = moveBy(-0.2, 0, 12);
     expect(state.part?.stopped).toBe(true);
     expect(crossings(tying)).toEqual([]);
