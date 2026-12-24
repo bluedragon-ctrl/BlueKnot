@@ -133,9 +133,6 @@ it('joins pins that touch, and removes one with a click on it', () => {
   const [first, second] = pinsOf(tying) as [Pin, Pin];
   tying.togglePin('P', (first.from + first.to) / 2);
   expect(pinsOf(tying)).toEqual([second]);
-  // Not on the pin, and only looking for one to remove.
-  tying.togglePin('P', 5, true);
-  expect(pinsOf(tying)).toEqual([second]);
   tying.reset();
   expect(pinsOf(tying)).toEqual([]);
 });

@@ -268,7 +268,11 @@ test('pins the loose rope, so that it stays when tightened', async ({ page }, te
   }
   await page.mouse.up();
   await page.mouse.move(850, 200);
-  await expect(status).toContainText('Click the red rope to pin it');
+  // Pinning needs its own mode, which says so.
+  await expect(page.locator('#pin-mode')).toBeHidden();
+  await page.keyboard.press('p');
+  await expect(page.locator('#pin-mode')).toBeVisible();
+  await expect(status).toContainText('click or drag along the red rope to pin it');
 
   /** Whether there is a pin here. The rope is much darker. */
   const isPin = async () => {
@@ -298,9 +302,7 @@ test('pins the loose rope, so that it stays when tightened', async ({ page }, te
   await page.mouse.move(850, 200);
   await expect.poll(isPin, { timeout: 30_000 }).toBe(false);
 
-  // With the switch, dragging along the rope pins that stretch.
-  await page.keyboard.press('p');
-  await expect(page.getByLabel('Pin rope')).toBeChecked();
+  // Dragging along the rope pins that stretch.
   await page.mouse.move(585, 280);
   await page.mouse.down();
   await page.mouse.move(572, 215, { steps: 6 });
@@ -309,6 +311,49 @@ test('pins the loose rope, so that it stays when tightened', async ({ page }, te
   await page.mouse.move(850, 200);
   await expect.poll(isPin, { timeout: 30_000 }).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('pinned-stretch.png') });
+
+  // Outside the mode, a click pins nothing.
+  await page.mouse.click(585, 280);
+  await expect.poll(isPin, { timeout: 30_000 }).toBe(false);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('#pin-mode')).toBeHidden();
+  await page.mouse.click(585, 280);
+  await page.mouse.move(850, 200);
+  await page.waitForTimeout(500);
+  expect(await isPin()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('locks a knot with its check, so that tightening leaves it', async ({ page }, testInfo) => {
+  const errors = await open(page, testInfo.project.metadata);
+  const status = page.locator('#status');
+  await page.mouse.move(546, 157);
+  await page.mouse.down();
+  await page.mouse.move(546, 270, { steps: 8 });
+  await page.mouse.move(400, 270, { steps: 12 });
+  await page.keyboard.down('Shift');
+  await page.mouse.move(400, 325, { steps: 6 });
+  await page.mouse.move(560, 325, { steps: 14 });
+  await page.keyboard.up('Shift');
+  await page.mouse.up();
+  await expect(page.getByRole('checkbox', { name: 'Lock this knot' })).toHaveCount(0);
+  await page.keyboard.press('p');
+  await page.getByRole('checkbox', { name: 'Lock this knot' }).click();
+  const locked = page.getByRole('checkbox', { name: 'Unlock this knot' });
+  await expect(locked).toBeChecked();
+  const place = await locked.boundingBox();
+
+  await page.getByRole('button', { name: 'Tighten' }).hover();
+  await page.mouse.down();
+  await expect(status).toContainText('Tight: nothing more to take out', { timeout: 120_000 });
+  await page.mouse.up();
+  await expect(locked).toBeChecked();
+  const after = await locked.boundingBox();
+  expect(Math.abs((after?.x ?? 0) - (place?.x ?? 99))).toBeLessThan(2);
+  await page.screenshot({ path: testInfo.outputPath('locked-tight.png') });
+
+  await locked.click();
+  await expect(page.getByRole('checkbox', { name: 'Lock this knot' })).not.toBeChecked();
   expect(errors).toEqual([]);
 });
 

@@ -125,6 +125,10 @@ export function takePart(
   const start = network.nodes.get(section.from)?.at as SurfacePosition;
   const end = network.nodes.get(section.to)?.at as SurfacePosition;
   const route: Route = { start, path: [...(section.route ?? []), end] };
+  const pointOf = (place: number) => {
+    const i = along.findIndex((a, k) => k >= first && a >= place);
+    return i < 0 ? last : i;
+  };
   const held = heldPoint(part, route, at, along, first, last);
   const reach = REACH + REACH_WIDTHS * ropeWidth(spec);
   /** A crossing stays the same one as long as it is no further along the free rope than this. */
@@ -152,6 +156,14 @@ export function takePart(
   let from = first;
   let to = last;
   const taken = read(own.points, held);
+  /** Points of the line at both ends of each locked stretch. */
+  const locked = (section.pins ?? [])
+    .filter((pin) => pin.lock)
+    .map((pin) => [pointOf(pin.from), pointOf(pin.to)] as const);
+  /** The free rope ends where a locked knot begins. */
+  const lockBefore = Math.max(first, ...locked.map(([, end]) => end).filter((i) => i <= held));
+  const lockAfter = Math.min(last, ...locked.map(([begin]) => begin).filter((i) => i >= held));
+  const isLocked = locked.some(([begin, end]) => begin <= held && held <= end);
   /** Rope that the hand comes back along is free as well, so that it is picked up, not folded. */
   const freeUntil = (
     way: 1 | -1,
@@ -164,7 +176,7 @@ export function takePart(
     const distance = length(subtract(taken, target));
     let turn = held;
     let nearest = distance - BACK;
-    for (let i = held + way; i > first && i < last; i += way) {
+    for (let i = held + way; i > lockBefore && i < lockAfter; i += way) {
       const size = Math.abs((passed[i] as number) - (passed[held] as number));
       if (size > STRAIGHT * distance + reach) break;
       const point = read(own.points, i);
@@ -286,9 +298,20 @@ export function takePart(
   let crossedNow: readonly [Marks, Marks];
   const crossedFrom = new Map<string, readonly [Marks, Marks]>();
 
+  /**
+   * What the rope meets on the way decides how much of it is free, and is only known afterwards. So
+   * it goes again with all that is known then, which is also how a stored move is repeated.
+   */
   return (target, known, meeting) => {
+    const first = moveTo(target, known, meeting);
+    if (isSamePassing(first.passing, known)) return first;
+    const again = moveTo(target, first.passing, 'stop');
+    return { ...again, passing: first.passing };
+  };
+
+  function moveTo(target: SurfacePosition, known: readonly Passing[], meeting: Meeting): Moved {
     const stops = wayOf(part, origin, target, SPEED * thickness);
-    if (stops.length === 0) return unmoved(known);
+    if (stops.length === 0 || isLocked) return unmoved(known);
     const line = Float64Array.from(stops.flatMap((p) => [p.x, p.y, p.z]));
     const ahead = meetings(line, own.points, part, false)
       .map((m) => Math.round(m.with))
@@ -319,8 +342,8 @@ export function takePart(
       )
       .map((c) => c.mine);
     const choose = (beside: number) => {
-      from = freeUntil(-1, stops, ahead, others, beside);
-      to = freeUntil(1, stops, ahead, others, beside);
+      from = Math.max(lockBefore, freeUntil(-1, stops, ahead, others, beside));
+      to = Math.min(lockAfter, freeUntil(1, stops, ahead, others, beside));
     };
     choose(reach);
     // With rope on one side only, the hand has to move along it.
@@ -346,7 +369,7 @@ export function takePart(
       for (const p of met) passages.open(p.rope, p.at);
     }
     return finish(move(target, passages), passages);
-  };
+  }
 
   function unmoved(passing: readonly Passing[]): Moved {
     return {
@@ -942,7 +965,7 @@ export function takePart(
       route: { start, path },
       crossings: [...kept, ...found].sort((a, b) => a.at - b.at),
       openings: (network.openings ?? []).map((o) => ({ ...o, until: renumber(o.until) })),
-      pins: (section.pins ?? []).map((p) => ({ from: renumber(p.from), to: renumber(p.to) })),
+      pins: (section.pins ?? []).map((p) => ({ ...p, from: renumber(p.from), to: renumber(p.to) })),
       space,
       place: begin + hand,
       taut: result.taut,
@@ -953,6 +976,9 @@ export function takePart(
     };
   }
 }
+
+const isSamePassing = (a: readonly Passing[], b: readonly Passing[]) =>
+  JSON.stringify(a) === JSON.stringify(b);
 
 const asPassing = ({ list }: Passages): Passing[] =>
   list.map(({ rope, at, under }) => ({ rope, at, under }));

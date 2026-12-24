@@ -68,6 +68,18 @@ describe.each(BEND_SIZES)('rope %s cm thick', (thickness) => {
   });
 });
 
+it.each(Object.values(ROPE_THICKNESS))(
+  'repeats a move beside a tight knot exactly, %s cm',
+  (size) => {
+    for (const share of [0.35, 0.4, 0.65, 0.7]) {
+      const tying = tyingWith(size, OVERHAND);
+      tighten(tying, 20);
+      move(tying, share, 0.04, 0.032).finish();
+      expect(replayed(tying), `taken at ${share}`).toEqual(copy(tying));
+    }
+  },
+);
+
 it.each(Object.values(ROPE_THICKNESS))('leaves tight rope away from the hand, %s cm', (size) => {
   const tying = tyingWith(size, OVERHAND);
   tighten(tying, 20);

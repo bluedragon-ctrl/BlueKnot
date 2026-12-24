@@ -9,7 +9,7 @@ import type { Opening } from '../model/network.ts';
 import { type RopeSpec, ropeWidth } from '../model/tie.ts';
 import { cross, length, subtract } from '../shapes/vector.ts';
 import { type LiftInput, type Lowered, liftRopes, lowerRopes, meetings, middle } from './lift3d.ts';
-import { looseRope, withLooseRope } from './looseRopes.ts';
+import { lastPinned, looseRope, withLooseRope } from './looseRopes.ts';
 import { currentOpenings } from './openings.ts';
 import { lengthOf, Ropes } from './ropes3d.ts';
 import { between, distanceBetween } from './route.ts';
@@ -70,13 +70,13 @@ export function createEndPull(input: LiftInput): EndPull | undefined {
   );
   const isKnown = path.every((_, i) => old.space?.[i + 1]);
   // A pin behind the hook holds the rope there.
-  const pinned = old.pins?.at(-1)?.to ?? 0;
+  const pinned = lastPinned(old.pins);
   const isHeld = (o: Opening) => old.crossings.some((c) => c.rope === o.rope && c.at > pinned);
   if (!isKnown || !hooked.some(isHeld)) return undefined;
 
   const lifted = liftRopes(input);
   const { loose, pieces } = lifted;
-  const firm = lifted.pins.at(-1)?.to ?? 0;
+  const firm = lastPinned(lifted.pins);
   // It does not stretch, and stays where a pin holds it. Tightening would take slack out as well.
   const inputs = lifted.strands.map((input, i) =>
     i < loose

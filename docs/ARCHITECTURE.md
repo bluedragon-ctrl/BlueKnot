@@ -184,7 +184,7 @@ Current limits:
 - `tighten3d.ts` pulls, slows down where rope would jump, and knows when to stop: when hardly anything comes out any more, also after loosening rope that got stuck, or after 5,000 rounds.
 - Blue ropes are strands too, and give way. A place the user pulled stays, with its own length on each side. Sections of one blue rope ignore each other and their knots.
 - The two strands of a doubled rope pull each other gently when they drift apart. This keeps the centre line meaningful, which the rest of the app works with.
-- Held are the ends, pins, and the loop of a slipped knot: a loop of the rope pulled through another loop of it, over one side and under the other. Real rope holds it by friction. Knots do not lock by themselves yet.
+- Held are the ends, pins, and the loop of a slipped knot: a loop of the rope pulled through another loop of it, over one side and under the other. Real rope holds it by friction. Knots do not lock by themselves. The user locks them.
 - The result is stored in the network as places in space (`InSpace`), one for each place of the path, and as openings of the blue ropes. Stacking leaves both alone. Dragging the end or moving a part keeps the places that did not change. New rope lies on the surface, comes down gently from the rest, and is lifted by the next press. Moved rope keeps the places in space that the move gave it, except where it newly goes under something.
 - Dragging the end of a tightened rope pulls the blue ropes it is hooked on (`src/solver/pullEnd.ts`). The rope keeps its length then, and the end waits when they cannot follow fast enough. Once one of them is stretched, or the end meets a rope or goes back, the same drag lays or picks up rope as usual, and does not pull again. Rope up to the last pin stays.
 - That is quick enough without the worker: at most 8 rounds for each picture. It only works while the whole rope has its places in space, so not after new rope was laid.
@@ -196,6 +196,12 @@ Current limits:
 
 - Pinned rope stays exactly where it is, also after several presses. It holds whatever it is wrapped around, and other parts of the rope stop at it.
 - A hand moves pinned rope like any other, and the pin moves along. Picking the rope up from its end removes the pins on it.
+
+**Locks** hold a whole knot of the loose rope. A lock is a set of pins, one for each stretch of rope through the knot, that share the id of their step.
+
+- Unlike a pin, a lock also stays when rope beside it is moved by hand. Its own rope cannot be taken. The lock ends when rope is picked up into the knot.
+- `src/solver/findKnots.ts` finds the knots. The rope makes a loop where it crosses itself, and where it goes over another rope and comes back under it. Loops that interlock are one knot, and so are knots within 6 cm or three widths of the rope. The rope has to go around another one, or pass itself both over and under. Rope that only lies on top is no knot.
+- The step stores the stretches in centimetres, not which knot it was, so changes to the search do not change saved ties.
 - Pins belong to the network, counted along the path like crossings, and are worked out again from the steps.
 
 **Moving a part of the loose rope** is in `src/solver/move3d.ts`. It works with the same strands in 3D as tightening, but only for the rope near the hand.
@@ -286,6 +292,7 @@ Rules:
 - A wrap after tightening has `after`: how many centimetres of the tightened rope stay before the new path continues. Its crossings count from there, and a negative `with` counts back into the part that stayed, in centimetres. Without `after`, a wrap replaces everything, including the tightening.
 - `{ "do": "move", "rope": "P", "at": 42.5, "to": {...} }` moves the place that many centimetres along the loose part, as it lies at that step. A wrap after it uses `after`, as after tightening. `passing` lists the ropes it passes on the way: `{ "rope": "L", "at": 25.1, "under": true }`, with `at` in centimetres along that rope. It stops at ropes that are not listed.
 - `{ "do": "pin", "rope": "P", "from": 20, "to": 32.5 }` pins that stretch, in centimetres along the loose part as it lies at that step. Both are the same for a single place. Pins that touch become one. `{ "do": "unpin", "rope": "P", "at": 26 }` removes the nearest pin.
+- `{ "id": "u7", "do": "lock", "rope": "P", "stretches": [{ "from": 26, "to": 32 }, { "from": 103, "to": 104 }] }` locks a knot, measured in the same way. `{ "do": "unlock", "rope": "P", "lock": "u7" }` ends it.
 - `path` lists enough points to make the route clear. Two points alone do not say which way round the object the rope goes, so long wraps need points in between. Consecutive points on a cylinder take the shorter way round.
 - Steps contain what the user decided, never calculated rope positions.
 - `version` allows old files to be converted later.
@@ -310,8 +317,10 @@ Further step kinds, added only when needed: `cross`, `unlock`, `attachToHook`.
 | Left-drag on a rope between knots | Pull it over the surface |
 | Left-drag on the yellow end | Wrap the loose rope |
 | Left-drag anywhere else on the loose rope | Move that part of it |
-| Click on the loose rope | Pin that place, or remove the pin there |
-| Left-drag along the loose rope with the "Pin rope" switch on, or P | Pin that stretch |
+| "Pins and locks" button, or P | Switch that mode on or off. Meanwhile ropes cannot be moved, and a frame, a panel and a pin cursor show it |
+| In that mode: click the check beside a knot | Lock it, or unlock it |
+| In that mode: click on the loose rope | Pin that place, or remove the pin there |
+| In that mode: left-drag along the loose rope | Pin that stretch |
 | Left-drag elsewhere, right-drag anywhere | Rotate |
 | Wheel | Zoom |
 | Shift while dragging the loose rope | Pass under the next rope instead of over it |
@@ -360,13 +369,14 @@ A report belongs to the version that made it, so it does not fix the tie format.
 | Tightening in 3D | All eleven classical knots at 4, 10 and 16 mm, single and doubled: the same knot, strands at most 10% inside each other, round bends, and replay gives the same. Hooks, slipped knots, pins, and tightening again after dragging, in all combinations |
 | Passing ropes | A pulled loop goes over or under as chosen, never hooks a rope beside a knot, a slipped knot holds when tightened twice, release and replay give the same |
 | Moving a part | Crossings stay, the rest of the rope stays, it stops at other ropes, moving back undoes it, release and replay give the same |
+| Locking | Each classical knot is found, a locked knot stays exactly when tightening, laying rope and moving rope beside it, undoing it ends the lock, replay gives the same |
 | Pinning | Pinned rope stays exactly, the rest gets tight, knots stay tied, moving it takes the pin along, an unpinned rope tightens again, replay gives the same |
 | Giving way | A hooked section opens until taut, over and under stay, ropes do not overlap, no jump on release, replay gives the same |
 | Diamond | Opens symmetrically for symmetric pulls, more pull means wider, stops when slack runs out |
 | Repeatability | Same steps twice give identical numbers; undo equals replay |
 | Release jump | Difference between the dragged and the settled result stays small |
 | Reports | A saved report replays to the same ropes, in Node as in the browser. Overlaps and wrong order are found |
-| Browser | With WebGPU: drawing, dragging, tightening, pinning, shortcuts and reports. With WebGL 2 only what depends on drawing: the scene, tightening in 3D and reports |
+| Browser | With WebGPU: drawing, dragging, tightening, pinning, locking, shortcuts and reports. With WebGL 2 only what depends on drawing: the scene, tightening in 3D and reports |
 
 Everything tied by hand is tested with doubled ropes, single ropes and both mixtures. Each of these is a separate part, and GitHub runs them side by side. `npm test -- --project single` runs one of them, and `core` is everything else. `npm run test:quick`, run before each commit, is `core` and doubled ropes only.
 

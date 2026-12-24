@@ -19,7 +19,7 @@ export interface LooseRope {
   readonly crossings: readonly Crossing[];
   /** Sections of other ropes that this one holds open since it was tightened. */
   readonly openings?: readonly Opening[];
-  /** Stretches that tightening leaves alone, in order and apart from each other. */
+  /** Stretches that tightening leaves alone, in order. Pins are apart, but can overlap locks. */
   readonly pins?: readonly Pin[];
   /** Where its strands are, as far as it was tightened and not moved since. */
   readonly space?: InSpace;
@@ -233,15 +233,27 @@ function endAt(before: LooseRope, end: SurfacePosition): LooseRope {
 
 function changeLaid(
   change: Exclude<LooseChange, { kind: 'tighten' | 'move' | 'pullEnd' }>,
-  { route, crossings, openings = [], pins = [] }: LooseRope,
+  { route, crossings, openings = [], pins = [], space = [] }: LooseRope,
   part: ShapePart,
 ): LooseRope {
   if (change.kind === 'pin') {
     // Pins hold whole places, so there have to be enough of them.
-    const { laid } = addPlaces(part, { route, crossings, openings, pins }, SPACING);
+    const { laid } = addPlaces(part, { route, crossings, openings, pins }, SPACING, space);
     const from = placeAt(part, laid.route, change.from);
     const to = placeAt(part, laid.route, change.to);
     return { ...laid, pins: addPin(laid.pins, { from, to }) };
+  }
+  if (change.kind === 'lock') {
+    const { laid } = addPlaces(part, { route, crossings, openings, pins }, SPACING, space);
+    const locked = change.stretches.map(({ from, to }) => ({
+      from: placeAt(part, laid.route, from),
+      to: placeAt(part, laid.route, to),
+      lock: change.id,
+    }));
+    return { ...laid, pins: inOrder([...laid.pins, ...locked]) };
+  }
+  if (change.kind === 'unlock') {
+    return { route, crossings, openings, pins: pins.filter((pin) => pin.lock !== change.lock) };
   }
   if (change.kind === 'unpin') {
     const at = placeAt(part, route, change.at);
@@ -267,25 +279,42 @@ function changeLaid(
   };
 }
 
-/** Adds a pin, joining it with those it touches. */
+const inOrder = (pins: readonly Pin[]) => [...pins].sort((a, b) => a.from - b.from);
+
+/** Adds a pin, joining it with those it touches. Locks stay separate. */
 function addPin(pins: readonly Pin[], pin: Pin): Pin[] {
-  const isApart = (other: Pin) => other.to < pin.from || other.from > pin.to;
+  const isApart = (other: Pin) =>
+    other.lock !== undefined || other.to < pin.from || other.from > pin.to;
   const joined = [pin, ...pins.filter((other) => !isApart(other))];
   const from = Math.min(...joined.map((p) => p.from));
   const to = Math.max(...joined.map((p) => p.to));
-  return [...pins.filter(isApart), { from, to }].sort((a, b) => a.from - b.from);
+  return inOrder([...pins.filter(isApart), { from, to }]);
 }
 
-/** The pin closest to a place along the path. */
+/** The pin closest to a place along the path. Locks do not count. */
 export function nearestPin(pins: readonly Pin[], place: number): Pin | undefined {
   const away = ({ from, to }: Pin) => Math.max(from - place, place - to, 0);
-  return [...pins].sort((a, b) => away(a) - away(b))[0];
+  return pins.filter((pin) => !pin.lock).sort((a, b) => away(a) - away(b))[0];
 }
 
-/** What is left of the pins when only the first places of a path are kept. */
+/** The lock that holds a place along the path. */
+export function lockAt(pins: readonly Pin[], place: number): string | undefined {
+  return pins.find((pin) => pin.lock && pin.from <= place && place <= pin.to)?.lock;
+}
+
+/** The last place that is pinned or locked, or 0. */
+export function lastPinned(pins: readonly Pin[] = []): number {
+  return Math.max(0, ...pins.map((pin) => pin.to));
+}
+
+/**
+ * What is left of the pins when only the first places of a path are kept. A lock ends as soon as
+ * rope of its knot is picked up.
+ */
 export function stillPinned(pins: readonly Pin[], kept: number): readonly Pin[] {
+  const open = new Set(pins.filter((pin) => pin.lock && pin.to > kept).map((pin) => pin.lock));
   return pins
-    .filter((pin) => pin.from <= kept)
+    .filter((pin) => pin.from <= kept && !(pin.lock && open.has(pin.lock)))
     .map((pin) => (pin.to <= kept ? pin : { ...pin, to: kept }));
 }
 

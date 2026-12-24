@@ -112,6 +112,7 @@ export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
   const first = own.sections.at(-1)?.first ?? 0;
   const last = along.length - 1;
   const pinned = (section.pins ?? []).map((pin) => ({
+    ...pin,
     from: indexOf(along, first, pin.from),
     to: indexOf(along, first, pin.to),
   }));
@@ -219,7 +220,11 @@ export function liftRopes({ network, part, rope, others }: LiftInput): Lifted {
   return {
     strands: [...strands, ...knots],
     loose: lines.length,
-    pins: pinned.map(({ from, to }) => ({ from: numbers.indexOf(from), to: numbers.indexOf(to) })),
+    pins: pinned.map((pin) => ({
+      ...pin,
+      from: numbers.indexOf(pin.from),
+      to: numbers.indexOf(pin.to),
+    })),
     start: numbers.indexOf(first),
     pieces,
   };
@@ -260,9 +265,10 @@ export function lowerRopes(
     route: { start: begin, path },
     crossings: [...found, ...touched],
     openings,
-    pins: pins.map(({ from, to }) => ({
-      from: (marks[from] as number) - first,
-      to: (marks[to] as number) - first,
+    pins: pins.map((pin) => ({
+      ...pin,
+      from: (marks[pin.from] as number) - first,
+      to: (marks[pin.to] as number) - first,
     })),
     space,
   };

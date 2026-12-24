@@ -13,13 +13,16 @@ import {
 } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
 import { updateCrossings } from '../solver/crossings.ts';
+import { type KnotMark, knotMarks } from '../solver/findKnots.ts';
 import { layRopes, pathLength, type RopeLine } from '../solver/layRopes.ts';
 import { liftRopes, lowerRopes, stillInSpace } from '../solver/lift3d.ts';
 import {
   crossingsAfter,
   type LooseCache,
   type LooseRope,
+  lastPinned,
   lengthOfPlaces,
+  lockAt,
   looseRope,
   nearestPin,
   needsPulling,
@@ -83,6 +86,8 @@ export interface DragState {
     /** The rope should go under, but a knot is in the way. */
     readonly blocked: boolean;
   };
+  /** The held rope belongs to a locked knot, so it stays. */
+  readonly locked?: boolean;
   /** Only while pinning: the stretch, counted along the path. */
   readonly pin?: {
     /** Where the mouse is now. */
@@ -161,9 +166,13 @@ export interface Tying {
   startDrag(grip: Grip, at: number, mirror: boolean): Drag;
   startTightening(rope: string): Tightening;
   /**
-   * Pins a place of a loose rope, or removes the pin there. With `onlyRemove`, no pin is added.
+   * Pins a place of a loose rope, or removes the pin there.
    */
-  togglePin(rope: string, place: number, onlyRemove?: boolean): void;
+  togglePin(rope: string, place: number): void;
+  /** The knots of a loose rope, locked or not. */
+  knots(rope: string): readonly KnotMark[];
+  /** Locks a knot, or unlocks it. */
+  toggleLock(rope: string, knot: KnotMark): void;
 }
 
 /** Taking a section this close to where it is already held keeps that place. */
@@ -385,7 +394,7 @@ export function createTying(
         const before = route.path;
         // Up to its last crossing, a tightened rope may be tied to something.
         const tied = isTightened ? Math.ceil(Math.max(0, ...crossings.map((c) => c.at))) : 0;
-        const firm = Math.max(tied, pins.at(-1)?.to ?? 0);
+        const firm = Math.max(tied, lastPinned(pins));
         const dragged = dragEnd(part, route, target, total, firm);
         route = dragged.route;
         const { path } = route;
@@ -443,6 +452,15 @@ export function createTying(
     const { network: base, flat: others } = scene;
     const total = base.ropes.get(rope)?.length ?? 0;
     const old = looseRope(base, rope);
+    if (lockAt(old.pins ?? [], from)) {
+      const state = { taut: false, settled: true, locked: true };
+      return {
+        grip: { kind: 'part', rope, place: from },
+        moveTo: () => state,
+        finish: () => {},
+        cancel: () => {},
+      };
+    }
     const at = lengthBefore(part, old.route, from);
     const move = takePart(
       { network: base, part, rope, others: others.filter((line) => !line.along) },
@@ -542,8 +560,10 @@ export function createTying(
     };
   };
 
-  const togglePin = (rope: string, place: number, onlyRemove = false) => {
+  const togglePin = (rope: string, place: number) => {
     const { route, pins = [] } = looseRope(scene.network, rope);
+    // A locked knot stays anyway.
+    if (lockAt(pins, place)) return;
     const at = lengthBefore(part, route, place);
     const width = ropeWidth(scene.network.ropes.get(rope) as RopeSpec);
     const reach = Math.max(PIN_REACH, width);
@@ -556,7 +576,13 @@ export function createTying(
         return;
       }
     }
-    if (!onlyRemove) commit({ id: `u${nextId}`, do: 'pin', rope, from: at, to: at });
+    commit({ id: `u${nextId}`, do: 'pin', rope, from: at, to: at });
+  };
+
+  const toggleLock = (rope: string, { lock, stretches }: KnotMark) => {
+    const id = `u${nextId}`;
+    if (lock) commit({ id, do: 'unlock', rope, lock });
+    else commit({ id, do: 'lock', rope, stretches });
   };
 
   const startTightening = (rope: string): Tightening => {
@@ -672,6 +698,8 @@ export function createTying(
     },
     startTightening,
     togglePin,
+    knots: (rope) => knotMarks(scene.network, part, rope),
+    toggleLock,
   };
 }
 

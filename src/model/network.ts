@@ -2,6 +2,7 @@ import type { SurfacePosition, Vec3 } from './geometry.ts';
 import type {
   Crossing,
   KnotStep,
+  LockStep,
   MoveStep,
   Passing,
   PinStep,
@@ -10,8 +11,10 @@ import type {
   PullEndStep,
   PullStep,
   RopeSpec,
+  Stretch,
   Tie,
   TightenStep,
+  UnlockStep,
   UnpinStep,
   WrapStep,
 } from './tie.ts';
@@ -83,12 +86,16 @@ export type LooseChange =
       readonly crossings: readonly Crossing[];
     }
   | { readonly kind: 'pin'; readonly from: number; readonly to: number }
-  | { readonly kind: 'unpin'; readonly at: number };
+  | { readonly kind: 'unpin'; readonly at: number }
+  | { readonly kind: 'lock'; readonly id: string; readonly stretches: readonly Stretch[] }
+  | { readonly kind: 'unlock'; readonly lock: string };
 
 /** A pinned stretch of a loose rope, from one place of its path to another, as in `Crossing`. */
 export interface Pin {
   readonly from: number;
   readonly to: number;
+  /** Set when it holds part of a locked knot: the step that locked it. */
+  readonly lock?: string;
 }
 
 export interface Network {
@@ -127,7 +134,8 @@ export class StepError extends Error {
   }
 }
 
-type LooseStep = WrapStep | TightenStep | PullEndStep | MoveStep | PinStep | UnpinStep;
+type LooseStep =
+  WrapStep | TightenStep | PullEndStep | MoveStep | PinStep | UnpinStep | LockStep | UnlockStep;
 
 /** Carries out the steps of a tie and returns the resulting rope network. */
 export function buildNetwork(tie: Tie): Network {
@@ -269,6 +277,17 @@ export function buildNetwork(tie: Tie): Network {
     changeLoose(step, { kind: 'unpin', at: step.at });
   };
 
+  const lock = (step: LockStep) => {
+    const { id, stretches } = step;
+    if (stretches.length === 0 || stretches.some(({ from, to }) => !(from >= 0 && to >= from)))
+      throw new StepError(id, 'a lock needs stretches that end after they start');
+    changeLoose(step, { kind: 'lock', id, stretches });
+  };
+
+  const unlock = (step: UnlockStep) => {
+    changeLoose(step, { kind: 'unlock', lock: step.lock });
+  };
+
   for (const step of tie.steps) {
     if (step.do === 'place') place(step);
     else if (step.do === 'knot') knot(step);
@@ -278,6 +297,8 @@ export function buildNetwork(tie: Tie): Network {
     else if (step.do === 'pullEnd') pullEnd(step);
     else if (step.do === 'pin') pin(step);
     else if (step.do === 'unpin') unpin(step);
+    else if (step.do === 'lock') lock(step);
+    else if (step.do === 'unlock') unlock(step);
     else tighten(step);
   }
   return {

@@ -10,6 +10,10 @@ import type { Drag, DragState, Grip, Tying } from './tying.ts';
 const TOLERANCE = { mouse: 8, pen: 12, touch: 22 } as const;
 /** The loose rope is only moved after the pointer went this far, in pixels. Less is a click. */
 const CLICK = { mouse: 4, pen: 6, touch: 10 } as const;
+/** A pin with its point at the pointer. */
+const PIN_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><path d="M4 24 13 15" stroke="#3a352e" stroke-width="2.5" stroke-linecap="round"/><circle cx="17.5" cy="10.5" r="7" fill="#f6f1e4" stroke="#3a352e" stroke-width="2.5"/></svg>',
+)}") 4 24, crosshair`;
 /** Length of the loose end that can be taken, in centimetres. */
 const END_LENGTH = 6;
 /** Length that lights up on each side of a held part of a loose rope, in centimetres. */
@@ -24,7 +28,7 @@ export interface DraggingOptions {
   readonly isMirrored: () => boolean;
   /** Whether a held part of the loose rope stops at ropes instead of passing them. */
   readonly isStopping: () => boolean;
-  /** Dragging along the loose rope pins it instead of moving it. */
+  /** Only the loose rope can be taken, to pin it instead of moving it. */
   readonly isPinning: () => boolean;
   /** Ropes cannot be taken now, so every drag rotates the view. */
   readonly isPaused: () => boolean;
@@ -90,7 +94,10 @@ export function connectDragging(
       current.shiftHeld,
       isStopping(),
     );
-    view.setHighlight(highlightOf(tying, current.target.grip, current.state));
+    view.setHighlight(
+      current.state.locked ? null : highlightOf(tying, current.target.grip, current.state),
+    );
+    if (current.state.locked) element.style.cursor = 'not-allowed';
     onMessage({ kind: 'moving', state: current.state });
     if (current.state.wrap?.following) schedule(current);
   };
@@ -132,8 +139,8 @@ export function connectDragging(
     const { pressed, target } = current;
     if (keep && !pressed) current.drag.finish();
     else current.drag.cancel();
-    if (keep && pressed && target.place !== undefined) {
-      tying.togglePin(target.grip.rope, target.place, target.grip.kind === 'end');
+    if (keep && pressed && target.place !== undefined && target.grip.kind === 'pin') {
+      tying.togglePin(target.grip.rope, target.place);
     }
     view.setHighlight(null);
     element.style.cursor = '';
@@ -169,7 +176,7 @@ export function connectDragging(
       state: { taut: false, settled: true },
     };
     view.setHighlight(highlightOf(tying, target.grip, active.state));
-    element.style.cursor = 'grabbing';
+    element.style.cursor = target.grip.kind === 'pin' ? PIN_CURSOR : 'grabbing';
     onMessage({ kind: 'moving', state: active.state });
   };
 
@@ -214,7 +221,7 @@ export function connectDragging(
     if (key === hovered) return;
     hovered = key;
     view.setHighlight(target ? highlightOf(tying, target.grip) : null);
-    element.style.cursor = target ? 'grab' : '';
+    element.style.cursor = target ? (target.grip.kind === 'pin' ? PIN_CURSOR : 'grab') : '';
   };
 
   const onKey = (event: KeyboardEvent) => {
@@ -311,6 +318,7 @@ function pick(
   const { eye } = view.sightLine(pointer);
   let best: Candidate | undefined;
   for (const { grip, line, first, last } of gripLines(tying)) {
+    if (pinning && !line.along) continue;
     const rope = tying.scene.network.ropes.get(grip.rope);
     if (!rope) continue;
     // The same rope can pass here several times. Each pass counts on its own.
@@ -338,10 +346,14 @@ function pick(
       if (pass && distance >= pass.distance) continue;
       // Knots stay where they are, so a section is always held between them.
       const along = Math.min(Math.max((i - first) / (last - first), 0.1), 0.9);
-      const held = grip.kind === 'end' ? last : i;
+      const held = grip.kind === 'end' && !pinning ? last : i;
       const place = line.along?.[i] ?? 0;
       pass = {
-        grip: grip.kind === 'part' ? { ...grip, kind: pinning ? 'pin' : 'part', place } : grip,
+        grip: pinning
+          ? { kind: 'pin', rope: grip.rope, place }
+          : grip.kind === 'part'
+            ? { ...grip, place }
+            : grip,
         place: line.along && place,
         at: along,
         point: pointAt(line, held),
