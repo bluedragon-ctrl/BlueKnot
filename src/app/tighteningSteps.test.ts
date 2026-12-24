@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { SurfacePosition } from '../model/geometry.ts';
 import { ROPE_THICKNESS, type Step } from '../model/tie.ts';
 import {
   at,
@@ -13,7 +14,7 @@ import {
   tighten,
   tyingWith,
   WRAP,
-  wrap,
+  type wrap,
 } from './handTying.ts';
 import { solveTie } from './tying.ts';
 
@@ -56,13 +57,26 @@ describe.each(Object.entries(ROPE_THICKNESS))('at %s rope thickness', (_, thickn
   it('can be continued, keeping the tightened hook', () => {
     const tying = make(HOOK);
     tighten(tying);
-    const kept = loose(tying).route.path.slice(0, 20);
     const before = crossings(tying);
-    wrap(tying, [
+    // The end first pulls the blue ropes as far as they still go. Laying rope after that keeps the hook.
+    const drag = tying.startDrag({ kind: 'end', rope: 'P' }, 1, false);
+    let from = loose(tying).route.path.at(-1) as SurfacePosition;
+    let kept: readonly SurfacePosition[] | undefined;
+    for (const [u, v] of [
       [0.2, 0.5],
       [0.3, 0.45],
       [0.6, 0.4],
-    ]);
+    ] as const) {
+      for (let i = 1; i <= 40; i++) {
+        const { wrap: state } = drag.moveTo(
+          at(from.u + ((u - from.u) * i) / 40, from.v + ((v - from.v) * i) / 40),
+        );
+        if (!state?.pulling) kept ??= loose(tying).route.path.slice(0, 20);
+      }
+      from = at(u, v);
+    }
+    drag.finish();
+    expect(kept).toHaveLength(20);
     expect(loose(tying).route.path.slice(0, 20)).toEqual(kept);
     expect(loose(tying).route.path.at(-1)?.u).toBeCloseTo(0.6, 6);
     expect(crossings(tying)).toEqual(before);

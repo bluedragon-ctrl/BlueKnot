@@ -64,7 +64,11 @@ function describeDrag(message: DragMessage): string {
   const parts = [
     wrap && `${wrap.turns.toFixed(1)} turns, ${Math.round(wrap.left)} cm of rope left`,
     wrap?.blocked && 'No room under a knot, going over',
-    wrap && !wrap.blocked && (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
+    wrap?.pulling && 'Pulling the blue ropes open',
+    wrap &&
+      !wrap.blocked &&
+      !wrap.pulling &&
+      (wrap.under ? 'Going under' : 'Going over, hold Shift for under'),
     part && `${Math.round(part.left)} cm of rope left`,
     part?.blocked && 'No room under a knot, going over',
     part && !part.blocked && !part.stopped && PASSING[part.meeting],

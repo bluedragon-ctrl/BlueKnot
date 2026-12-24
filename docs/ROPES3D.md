@@ -84,7 +84,7 @@ It follows the rules for solvers: no random numbers, clock or angle functions.
 - **Locked knots do not move**, not even as a whole.
 - **Locking a slipped knot of doubled 4 mm rope** leaves strands 45% inside each other. The other thicknesses are fine.
 - **Sections of one blue rope ignore each other.** A loose one can go through its neighbour right beside a knot, at worst completely, mostly with single blue ropes.
-- **Tightening and moving a part of the red rope work in 3D.** Dragging the end and pulling blue sections do not. Pins and replaying steps do.
+- **Tightening, moving a part of the red rope, and pulling blue ropes with its end work in 3D.** Laying rope and pulling blue sections do not. Pins and replaying steps do.
 - The strands of a tight knot can roll, so its look depends a little on how it was drawn.
 
 ## If speed is a problem

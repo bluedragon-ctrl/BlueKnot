@@ -92,6 +92,7 @@ export function connectDragging(
     );
     view.setHighlight(highlightOf(tying, current.target.grip, current.state));
     onMessage({ kind: 'moving', state: current.state });
+    if (current.state.wrap?.following) schedule(current);
   };
 
   /** Continues from where the rope is now on screen. */

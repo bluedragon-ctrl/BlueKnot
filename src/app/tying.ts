@@ -33,6 +33,7 @@ import { takePart } from '../solver/move3d.ts';
 import { currentOpenings, settleNetwork, withOpenings } from '../solver/openings.ts';
 import type { Meeting } from '../solver/passing.ts';
 import { lengthBefore } from '../solver/places.ts';
+import { createEndPull, type HandPlace } from '../solver/pullEnd.ts';
 import { dragEnd, type Route, routeLength, routeTurns } from '../solver/route.ts';
 import { stackRopes } from '../solver/stackRopes.ts';
 import { type Calculator, calculateHere, type Pulled } from './calculator.ts';
@@ -65,6 +66,10 @@ export interface DragState {
     readonly under: boolean;
     /** The rope should go under, but a knot is in the way. */
     readonly blocked: boolean;
+    /** The rope pulls the ropes it is hooked on, instead of getting longer. */
+    readonly pulling: boolean;
+    /** The ropes have not caught up with the hand yet, so the drag goes on while it rests. */
+    readonly following: boolean;
   };
   /** Only while moving a part of a loose rope. */
   readonly part?: {
@@ -169,6 +174,8 @@ const FURTHEST = 0.45;
 const PIN_STEP = 2;
 /** A pin can be removed by clicking this close to it, in centimetres along the rope. */
 const PIN_REACH = 1;
+/** Rounds of pulling with the end for each picture. */
+const PULL_ROUNDS = 8;
 
 /**
  * Works out how the ropes of a tie lie. Always starts from the laid ropes, also during a drag.
@@ -248,8 +255,9 @@ export function createTying(
     show(inOtherSize(scene, tie));
     onWork?.(true);
   };
-  const commit = (step: Step | undefined) => {
-    if (step) {
+  const commit = (...added: readonly (Step | undefined)[]) => {
+    for (const step of added) {
+      if (!step) continue;
       steps = [...steps, step];
       nextId++;
     }
@@ -277,7 +285,86 @@ export function createTying(
     };
   };
 
-  const startWrap = (grip: Grip & { kind: 'end' }): Drag => {
+  /** Dragging the end pulls what it is hooked on. When that is stretched, it lays more rope. */
+  const startEnd = (grip: Grip & { kind: 'end' }): Drag => {
+    const { rope } = grip;
+    const { network: base, flat } = scene;
+    const total = base.ropes.get(rope)?.length ?? 0;
+    const others = flat.filter((line) => !line.along);
+    const input = { network: base, part, rope, others };
+    const pull = steps.some((s) => s.do === 'tighten' && s.rope === rope)
+      ? createEndPull(input)
+      : undefined;
+    if (!pull) return startLaying(grip);
+    const hand: HandPlace[] = [];
+    let laying: Drag | undefined;
+    let laid: Step | undefined;
+    const pullStep = (): Step | undefined =>
+      hand.length > 0 ? { id: `u${nextId}`, do: 'pullEnd', rope, hand } : undefined;
+    let settled = others;
+    let opened = base.openings ?? [];
+    const showRope = (loose: LooseRope) => {
+      const network = withLooseRope(base, rope, loose);
+      const { openings = [] } = network;
+      // A section that nothing holds any more goes back.
+      if (openings.length !== opened.length) settled = settleNetwork(network, part).lines;
+      opened = openings;
+      const lying = flatRopes(network, part, settled);
+      show({ network, flat: lying, lines: stackRopes(network, part, lying) });
+    };
+    /** Keeps the result, so that it is not worked out again. */
+    const settlePull = () => {
+      const step = pullStep();
+      if (!step) return;
+      const loose = pull.lower();
+      rememberLooseRope(buildNetwork(tieWith([step])), rope, loose, cache);
+      showRope(loose);
+    };
+    return {
+      grip,
+      moveTo(to, under = false, stop = false) {
+        if (!laying && (pull.stretched || pull.isBlocked(to))) {
+          settlePull();
+          laying = startLaying(grip, hand.length > 0 ? 1 : 0, (step) => {
+            laid = step;
+          });
+        }
+        if (laying) return laying.moveTo(to, under, stop);
+        const rounds = pull.follow(to, PULL_ROUNDS);
+        const last = hand.at(-1);
+        if (last && isSamePlace(last.to, to)) {
+          hand[hand.length - 1] = { to: last.to, rounds: last.rounds + rounds };
+        } else if (rounds > 0) hand.push({ to, rounds });
+        const loose = pull.lower();
+        showRope(loose);
+        const wrap = {
+          turns: routeTurns(loose.route),
+          left: Math.max(0, total - routeLength(part, loose.route)),
+          under,
+          blocked: false,
+          pulling: true,
+          following: rounds === PULL_ROUNDS,
+        };
+        return { taut: false, settled: true, wrap };
+      },
+      finish() {
+        if (!laying) settlePull();
+        commit(pullStep(), laid);
+      },
+      cancel: rebuild,
+    };
+  };
+
+  /**
+   * Lays more rope, or picks it up. In a drag that did something else first, `stepsBefore` steps
+   * come before this one, and `onStep` is told about it instead of storing it.
+   */
+  const startLaying = (
+    grip: Grip & { kind: 'end' },
+    stepsBefore = 0,
+    onStep?: (step: Step) => void,
+  ): Drag => {
+    const id = `u${nextId + stepsBefore}`;
     const { rope } = grip;
     const total = scene.network.ropes.get(rope)?.length ?? 0;
     // The others stay as they are, unless this one holds them open.
@@ -287,7 +374,8 @@ export function createTying(
     let { route, crossings }: { route: Route; crossings: readonly Crossing[] } = old;
     const isTightened = steps.some((s) => s.do === 'tighten' && s.rope === rope);
     // Such places are not stored, so the new path only says what comes after them.
-    const isChanged = steps.some((s) => s.do !== 'wrap' && 'rope' in s && s.rope === rope);
+    const isChanged =
+      stepsBefore > 0 || steps.some((s) => s.do !== 'wrap' && 'rope' in s && s.rope === rope);
     let pins = old.pins ?? [];
     let wasUnder: boolean | undefined;
     let step: WrapStep | undefined;
@@ -330,12 +418,20 @@ export function createTying(
         crossings = met.crossings;
         wasUnder = under;
         step = isChanged
-          ? continued(part, `u${nextId}`, rope, old.route, { path, crossings })
-          : { id: `u${nextId}`, do: 'wrap', rope, path, crossings };
+          ? continued(part, id, rope, old.route, { path, crossings })
+          : { id, do: 'wrap', rope, path, crossings };
+        onStep?.(step);
         const network = withLooseRope(base, rope, { route, crossings, openings, pins, space });
         show({ network, flat, lines: stackRopes(network, part, flat) });
         const left = Math.max(0, total - routeLength(part, route));
-        const wrap = { turns: routeTurns(route), left, under, blocked: met.blocked };
+        const wrap = {
+          turns: routeTurns(route),
+          left,
+          under,
+          blocked: met.blocked,
+          pulling: false,
+          following: false,
+        };
         return { taut: dragged.taut, settled: true, wrap };
       },
       finish: () => commit(step),
@@ -570,7 +666,7 @@ export function createTying(
       const start = () => {
         if (grip.kind === 'part') return startMove(grip);
         if (grip.kind === 'pin') return startPin(grip);
-        return grip.kind === 'end' ? startWrap(grip) : startPull(grip, at, mirror);
+        return grip.kind === 'end' ? startEnd(grip) : startPull(grip, at, mirror);
       };
       return recorded(start(), grip, at, mirror);
     },
@@ -590,6 +686,10 @@ function inOtherSize({ network, lines, flat }: Scene, tie: Tie): Scene {
     return space && isSame(line) ? { ...rest, space } : rest;
   };
   return { network: { ...network, ropes }, flat, lines: lines.map(changed) };
+}
+
+function isSamePlace(a: SurfacePosition, b: SurfacePosition): boolean {
+  return a.u === b.u && a.v === b.v && a.part === b.part;
 }
 
 /** How many places at the start of a path are the same as before. Its end never counts. */

@@ -370,6 +370,18 @@ export class Ropes {
     this.z[point * 3 + 2] = z;
   }
 
+  /** Moves the last point of a strand, which always stays. */
+  putEnd(strand: number, x: number, y: number, z: number): void {
+    const { first, count } = this.strands[strand] as Strand;
+    this.put(first + count - 1, x, y, z);
+  }
+
+  /** How much longer a strand with limited length could get, in centimetres. */
+  spare(strand: number): number {
+    const { first, count, limit = Number.POSITIVE_INFINITY } = this.strands[strand] as Strand;
+    return limit - lengthOf(this.z, first, count);
+  }
+
   release(): void {
     this.stays.fill(0);
     this.prepare(this.total);
@@ -498,7 +510,8 @@ export class Ropes {
       if (stretch.rests || (this.growing > 0 && limit === undefined)) continue;
       if (limit !== undefined) {
         // Pulls harder as long as it is too long, and less when it has rope to spare.
-        const over = lengthOf(z, first, count) / limit - 1;
+        // Rope that stays counts as well.
+        const over = lengthOf(z, stretch.strand.first, stretch.strand.count) / limit - 1;
         stretch.pull = Math.min(MOST_PULL, Math.max(LEAST_PULL, stretch.pull + over * PULL_CHANGE));
         this.pulls[first] = stretch.pull;
       }
