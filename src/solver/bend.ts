@@ -66,31 +66,3 @@ function distance(points: Float64Array, a: number, b: number): number {
   const z = (points[b * 3 + 2] as number) - (points[a * 3 + 2] as number);
   return Math.sqrt(x * x + y * y + z * z);
 }
-
-/**
- * Slides points along the rope until each is halfway between its neighbours. The shape stays the
- * same. Pushing crowds points together, and a bend cannot be measured between crowded points.
- */
-export function spreadEvenly(
-  points: Float64Array,
-  first: number,
-  last: number,
-  isFree: (index: number) => boolean,
-  backwards = false,
-): void {
-  for (let n = first + 1; n < last; n++) {
-    const i = backwards ? first + last - n : n;
-    if (!isFree(i)) continue;
-    const before = distance(points, i - 1, i);
-    const after = distance(points, i, i + 1);
-    // Along the longer piece, so the point stays on the rope.
-    const towards = after > before ? i + 1 : i - 1;
-    const size = Math.max(before, after);
-    if (size < 1e-9) continue;
-    const share = Math.abs(after - before) / 2 / size;
-    for (let axis = 0; axis < 3; axis++) {
-      const a = points[i * 3 + axis] as number;
-      points[i * 3 + axis] = a + ((points[towards * 3 + axis] as number) - a) * share;
-    }
-  }
-}

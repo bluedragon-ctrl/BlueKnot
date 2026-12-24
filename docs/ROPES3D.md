@@ -84,7 +84,7 @@ It follows the rules for solvers: no random numbers, clock or angle functions.
 - **Locked knots do not move**, not even as a whole.
 - **Locking a slipped knot of doubled 4 mm rope** leaves strands 45% inside each other. The other thicknesses are fine.
 - **Sections of one blue rope ignore each other.** A loose one can go through its neighbour right beside a knot, at worst completely, mostly with single blue ropes.
-- **Only tightening works in 3D.** Dragging the end, moving a part and pulling blue sections do not. Pins and replaying steps do.
+- **Tightening and moving a part of the red rope work in 3D.** Dragging the end and pulling blue sections do not. Pins and replaying steps do.
 - The strands of a tight knot can roll, so its look depends a little on how it was drawn.
 
 ## If speed is a problem
@@ -102,7 +102,7 @@ Speed is something to work on, and no reason to give up on this. In the order I 
 One step at a time, each with a review. Until the last one, the older code stays for everything not moved yet.
 
 1. Done in 0.13.0: **Tighten the red rope in 3D.** Drawing stays as it is. Steps give the same ropes when replayed. Dragging starts from rope in space, but lays new and moved rope flat. Since 0.14.0 it is the only way to tighten, and `givingWay.ts` is gone.
-2. **Drag and move the red rope in 3D**, with pins and locked knots. This replaces `dragPart.ts`, `movePart.ts` and `passing.ts`.
+2. Done in 0.15.0: **Move parts of the red rope in 3D**, in `move3d.ts`. `dragPart.ts` and `movePart.ts` are gone. `passing.ts` stays, much shorter, as it remembers the choice of over or under. Rope laid with the end still starts flat, and knots do not lock yet.
 3. **Blue ropes** the same way. This replaces `settle.ts`, `sections.ts` and most of `stackRopes.ts`.
 4. Then the features that need it: single strands, new ropes, other objects, hooks and rope through free space.
 

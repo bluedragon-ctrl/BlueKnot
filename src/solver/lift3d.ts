@@ -8,9 +8,9 @@ import type { Vec3 } from '../model/geometry.ts';
 import type { InSpace, Network, Opening, Pin, Section } from '../model/network.ts';
 import { type Crossing, type RopeSpec, ropeWidth } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
-import { findThreaded, mapPoints, sideOf } from './dragPart.ts';
 import { knotStrands } from './inspect.ts';
 import { layRopes, type RopeLine, type SectionLine } from './layRopes.ts';
+import { findThreaded, mapPoints, sideOf } from './loops.ts';
 import { withOpenings } from './openings.ts';
 import { curve, DEFAULTS, lengthOf, resample, type StrandInput, spread } from './ropes3d.ts';
 import type { Route } from './route.ts';
@@ -311,15 +311,26 @@ function hasGaps({ space, sections }: RopeLine): boolean {
  */
 function heldLoops(line: RopeLine, part: ShapePart, width: number): Range[] {
   const { points } = line;
-  const last = points.length / 3 - 1;
-  const total = lengthOf(points, 0, last + 1);
-  const own = meetings(points, points, part, true);
-  const loops = findThreaded(own, (4 * width * last) / total);
-  const edge = (1.5 * width * last) / total;
-  return loops.flatMap(({ from, to }) => {
-    const by = Math.min(edge, (to - from) / 2 - 0.5);
-    const range = { from: Math.ceil(from + by), to: Math.floor(to - by) };
-    return range.to >= range.from ? [range] : [];
+  // Points are not evenly spaced, so everything is compared in centimetres along the rope.
+  const passed = [0];
+  for (let i = 1; i < points.length / 3; i++) {
+    passed.push((passed[i - 1] as number) + lengthOf(points, i - 1, 2));
+  }
+  const lengthAt = (at: number) => {
+    const i = Math.min(Math.floor(at), passed.length - 2);
+    const from = passed[i] as number;
+    return from + ((passed[i + 1] as number) - from) * (at - i);
+  };
+  const own = meetings(points, points, part, true).map((meet) => ({
+    ...meet,
+    at: lengthAt(meet.at),
+    with: lengthAt(meet.with),
+  }));
+  return findThreaded(own, 4 * width).flatMap(({ from, to }) => {
+    const by = Math.min(1.5 * width, (to - from) / 2);
+    const first = passed.findIndex((length) => length >= from + by);
+    const last = passed.findLastIndex((length) => length <= to - by);
+    return first >= 0 && last >= first ? [{ from: first, to: last }] : [];
   });
 }
 
@@ -329,10 +340,17 @@ interface Met {
   readonly with: number;
   readonly side: 1 | -1;
   readonly under: boolean;
+  /** How far the first line is above the other, in centimetres. */
+  readonly higher: number;
 }
 
 /** Where two lines cross, looking down on the surface. The one further out is on top. */
-function meetings(mine: Float64Array, theirs: Float64Array, part: ShapePart, own: boolean): Met[] {
+export function meetings(
+  mine: Float64Array,
+  theirs: Float64Array,
+  part: ShapePart,
+  own: boolean,
+): Met[] {
   const [a, b] = [mapPoints(mine, part), mapPoints(theirs, part)];
   const height = (points: Float64Array, i: number, t: number) => {
     const from = part.distance(read(points, i));
@@ -361,8 +379,8 @@ function meetings(mine: Float64Array, theirs: Float64Array, part: ShapePart, own
       if (start >= 0 === end >= 0) continue;
       const s = from / (from - to);
       const t = start / (start - end);
-      const under = height(mine, i, s) < height(theirs, k, t);
-      found.push({ at: i + s, with: k + t, side: to >= 0 ? 1 : -1, under });
+      const higher = height(mine, i, s) - height(theirs, k, t);
+      found.push({ at: i + s, with: k + t, side: to >= 0 ? 1 : -1, under: higher < 0, higher });
     }
   }
   return found;
@@ -559,7 +577,7 @@ function evenOut(states: readonly StrandState[]): { strands: Float64Array[]; mar
   return { strands: strands.map((out) => Float64Array.from(out)), marks };
 }
 
-function middle(strands: readonly Float64Array[]): Float64Array {
+export function middle(strands: readonly Float64Array[]): Float64Array {
   const total = new Float64Array((strands[0] as Float64Array).length);
   for (const points of strands) {
     for (let i = 0; i < total.length; i++) {

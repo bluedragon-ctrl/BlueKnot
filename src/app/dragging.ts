@@ -22,8 +22,6 @@ export type DragMessage =
 
 export interface DraggingOptions {
   readonly isMirrored: () => boolean;
-  /** Whether the user chose to go under without holding Shift. */
-  readonly isUnder: () => boolean;
   /** Whether a held part of the loose rope stops at ropes instead of passing them. */
   readonly isStopping: () => boolean;
   /** Dragging along the loose rope pins it instead of moving it. */
@@ -66,7 +64,7 @@ export function connectDragging(
   view: View,
   tying: Tying,
   part: ShapePart,
-  { isMirrored, isUnder, isStopping, isPinning, isPaused, onMessage }: DraggingOptions,
+  { isMirrored, isStopping, isPinning, isPaused, onMessage }: DraggingOptions,
 ): { readonly isHolding: boolean } {
   const { element } = view;
   let active: ActiveDrag | undefined;
@@ -87,8 +85,11 @@ export function connectDragging(
       x: current.pointer.x + current.offset.x,
       y: current.pointer.y + current.offset.y,
     });
-    const under = current.shiftHeld || isUnder();
-    current.state = current.drag.moveTo(part.lookAt(eye, direction), under, isStopping());
+    current.state = current.drag.moveTo(
+      part.lookAt(eye, direction),
+      current.shiftHeld,
+      isStopping(),
+    );
     view.setHighlight(highlightOf(tying, current.target.grip, current.state));
     onMessage({ kind: 'moving', state: current.state });
   };
