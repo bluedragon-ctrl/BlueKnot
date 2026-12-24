@@ -6,7 +6,7 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.18.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** or T takes the slack out of it, except where it is pinned. It does so with real strands in 3D, and so does moving a part. In the "Pins and locks" mode, a click on the red rope pins that place, dragging along it pins a stretch, and a check beside each of its knots locks the knot. Tightened around a blue section, it pulls that section open. **Clean up** or C rounds its sharp bends and moves strands apart that are inside each other, without taking slack out. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.18.1. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** or T takes the slack out of it, except where it is pinned. It does so with real strands in 3D, and so does moving a part. In the "Pins and locks" mode, a click on the red rope pins that place, dragging along it pins a stretch, and a check beside each of its knots locks the knot. Tightened around a blue section, it pulls that section open. **Clean up** or C rounds its sharp bends and moves strands apart that are inside each other, without taking slack out. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
 
 **Waiting for the user's review of cleaning up the ropes (0.18.0).** To try:
 
@@ -166,14 +166,15 @@ Decided by the user on 23 December 2026: ropes in 3D stay, and the older way goe
 
 ## Next: knots that lock
 
-Start with the user's reviews of 0.16.0 to 0.18.0, and any problem reports in Downloads. Then speed, as it needs no decision first. Clean up can need two attempts, so it gains from it as well.
+Stop here for the user's reviews of 0.16.0 to 0.18.0, and any problem reports in Downloads. What is left needs the user's answer first. 0.18.1 only made tightening faster, with exactly the same ropes, so there is nothing new to judge except the wait.
 
 What is left of the second step of `ROPES3D.md`. Moving a part works in 3D since 0.15.0 (`move3d.ts`).
 
 - [x] Dragging the end pulls hooked blue ropes again (0.16.0). Decided by the user on 24 December 2026.
 - [x] Lock knots with a check beside them, in a mode for pins and locks (0.17.0). Suggested by the user on 24 December 2026, instead of knots that lock by themselves.
 - [ ] Move a locked knot as a whole, by its own rope. `Ropes.lock` keeps the shape of a knot, tested by `npm run ropes3d:locked`, but not yet while it moves. Decide after the user's review of locks that stay.
-- [ ] Speed: doubled 4 mm rope. Skip rope that rests, and use fewer points where rope is straight. `ROPES3D.md` lists what to try. Looking for touching rope is still the largest part, then pushing it apart.
+- [x] Speed without changing any rope: about a fifth less time (0.18.1).
+- [ ] More speed, which changes how knots turn out in detail. Letting blue rope rest works, but five tests depend on such details and failed. `ROPES3D.md` says which, and what to do first. Then a better rule for when a knot is tight.
 - [ ] **Stop for review.**
 
 Decided by the user:
@@ -235,6 +236,8 @@ Order may change after each review.
 
 ## Questions for the user
 
+- May tight knots turn out slightly different, point for point, if tightening gets faster? They are the same knots and as good, but older problem reports would replay a little differently. Proposed: yes.
+- May Tighten stop a little sooner? Knots go on for a long time for the last few centimetres of rope or less. Proposed: yes, after comparing pictures of both.
 - Should Clean up also run by itself after each move? Proposed: only the button at first, so that the user sees what it changes.
 - How should rope be drawn through free space? Proposed: from surface to surface or to a hook, and the solver pulls it straight in between.
 - Should Reset keep the choice of single or doubled ropes, like the thickness?
@@ -274,6 +277,7 @@ T tightens, M mirrors pulls, O stops at ropes, P pins, C cleans up, H returns to
 
 ## Done
 
+- 0.18.1: tightening takes about a fifth less time, with exactly the same ropes
 - 0.18.0: "Clean up", or C, rounds sharp bends of the red rope and moves strands apart, without taking slack out or changing the knot. It says what it did
 - 0.17.0: "Pins and locks" is a mode of its own, with a check beside each knot of the red rope. A locked knot stays as it is. Pinning tight rope no longer lays some of it back on the surface. A move beside a tight knot now replays exactly, where thick rope could end up to 3 cm away
 - 0.16.0: dragging the yellow end of a tightened rope pulls open the blue ropes it is hooked on. Once they are stretched, it lays more rope

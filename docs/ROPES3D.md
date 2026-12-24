@@ -51,6 +51,15 @@ Doubled ropes, from the loose knot until nothing more comes out, at the app's 25
 | Figure-eight, 4 mm | 10.8 s | 6.9 s |
 | Clove hitch, 4 mm | 13.9 s | 6.9 s |
 
+Version 0.18.1 gives exactly the same ropes as 0.18.0, checked with all 132 knots, in about a fifth less time. Four doubled knots together, both versions side by side in Node on a cloud computer, the middle one of three measurements. Only compare the columns with each other:
+
+| Doubled ropes | 0.18.0 | 0.18.1 |
+|---|---|---|
+| 4 mm | 30.5 s | 25.3 s |
+| 10 mm | 11.4 s | 8.6 s |
+| 16 mm | 9.9 s | 7.9 s |
+
+- **How many rounds a knot needs depends on tiny differences.** The same knot can take 1,950 rounds or 3,750 after a change that should not matter, for 2 cm more rope. So compare the time for each round, and many knots together, not single ones.
 - The calculation runs in a Web Worker, so the picture never waits for it.
 - Rope never comes out faster than 25 cm a second, so long knots of thick rope gain less from a faster solver.
 - Large knots of thin rope take longest.
@@ -93,9 +102,12 @@ Speed is something to work on, and no reason to give up on this. In the order I 
 
 1. Done: calculate beside the drawing, in a Web Worker, so that the picture never waits, and keep that worker busy. Look for pairs only when strands really moved, which saved a quarter. Make nothing anew while looking, which halved the time it takes. It is still the largest part, then pushing strands apart.
 2. **Fewer points in free rope.** Only bends and contacts need close points. Most points of a long rope lie in straight parts.
-3. **Skip what rests.** Locked knots and ropes far from the hand need no calculation at all.
+3. **Skip what rests.** Tried for 0.18.1, and left out for now. Blue rope that had not moved for 20 rounds was left out until moving rope touched it. A round of doubled 4 mm rope then took roughly a third less time than in 0.18.0, instead of a fifth. The 132 knots stayed as good. But results are no longer the same point for point, and five tests failed. At least three of them also fail when the old solver is changed a tiny bit, as they depend on how one certain knot turns out. Before trying again, those tests have to stop depending on that: `works beside the drawing` and `cleans up rope moved into its own tight knot` in `cleaning.test.ts`, `keeps the loop of a slipped knot` in `tightening3D.test.ts`, and `can still be pulled directly afterwards` in `givingWay.test.ts`. The last one did not fail with the changed old solver, so look at it first.
 4. **Fewer pairs.** Two strands of a doubled rope touch all along, which makes most of the pairs.
 5. **WebAssembly** for the inner loops.
+6. **Stop sooner.** Many knots go on closing slowly for a thousand rounds or more. A better rule for when a knot is tight could save more than all of the above, but knots would end up slightly looser. `TIGHT_GAIN`, `TIGHT_TIMES` and `STUCK` in `tighten3d.ts` decide it now.
+
+Done in 0.18.1, without changing any result: pairs that cannot have come near enough are not measured, and contacts that do not push are only looked at again when one of their pieces moved. Watching pairs further apart, to look for them less often, did not help.
 
 ## Changing the app
 
