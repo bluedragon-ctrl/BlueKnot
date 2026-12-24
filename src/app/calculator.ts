@@ -20,16 +20,21 @@ export interface Pulling {
   stop(): void;
 }
 
+/** Results of changes to loose ropes, each with its key. See `looseRopes.ts`. */
+export type KnownResults = readonly (readonly [string, LooseRope])[];
+
 /** Does the work that would hold up the picture. */
 export interface Calculator {
   startPull(strands: readonly StrandInput[]): Pulling;
   /**
-   * Works out all loose ropes of a tie, and hands over the results to remember. Returns a function
+   * Works out all loose ropes of a tie, and hands over the results to remember. `known` are those
+   * that are there already. Returns a function
    * that stops it. Without this, it is quick enough or nobody is waiting.
    */
   readonly solve?: (
     tie: Tie,
-    onDone: (results: readonly (readonly [string, LooseRope])[]) => void,
+    known: KnownResults,
+    onDone: (results: KnownResults) => void,
   ) => () => void;
 }
 
@@ -121,13 +126,13 @@ export function calculateBeside(
         },
       };
     },
-    solve(tie, onDone) {
+    solve(tie, known, onDone) {
       receive = (reply) => {
         if (reply.kind !== 'solved') return;
         receive = undefined;
         onDone(reply.results);
       };
-      ask({ kind: 'solve', tie });
+      ask({ kind: 'solve', tie, known });
       return drop;
     },
   };

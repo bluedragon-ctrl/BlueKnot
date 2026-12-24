@@ -5,6 +5,7 @@ import { createView, type View } from '../render/view.ts';
 import { createCylinder } from '../shapes/cylinder.ts';
 import { connectSlider } from '../ui/slider.ts';
 import { calculateBeside } from './calculator.ts';
+import { connectCleaning } from './cleaning.ts';
 import { connectDragging, type DragMessage } from './dragging.ts';
 import { connectPinsAndLocks } from './pinsAndLocks.ts';
 import { connectReporting } from './reporting.ts';
@@ -21,6 +22,7 @@ const pin = document.querySelector<HTMLInputElement>('#pin');
 const singleBlue = document.querySelector<HTMLInputElement>('#single-blue');
 const singleRed = document.querySelector<HTMLInputElement>('#single-red');
 const tighten = document.querySelector<HTMLButtonElement>('#tighten');
+const clean = document.querySelector<HTMLButtonElement>('#clean');
 const reset = document.querySelector<HTMLButtonElement>('#reset');
 const shortcuts = document.querySelector<HTMLElement>('#shortcuts');
 if (
@@ -33,6 +35,7 @@ if (
   !singleBlue ||
   !singleRed ||
   !tighten ||
+  !clean ||
   !reset ||
   !shortcuts
 ) {
@@ -152,6 +155,12 @@ try {
       status.textContent = `${describeTightening(state)} · ${created.backend}`;
     },
   });
+  connectCleaning(clean, tying, 'P', {
+    isPaused: () => reporting.isOpen,
+    onMessage: (text) => {
+      status.textContent = `${text} · ${created.backend}`;
+    },
+  });
   connectPinsAndLocks(created, tying, cylinder, {
     rope: 'P',
     toggle: pin,
@@ -161,6 +170,7 @@ try {
     },
   });
   tighten.disabled = false;
+  clean.disabled = false;
   mirror.disabled = false;
   stop.disabled = false;
   pin.disabled = false;

@@ -2,6 +2,7 @@ import type { SurfacePosition } from '../model/geometry.ts';
 import type { InSpace, LooseChange, Network, Opening, Pin, Section } from '../model/network.ts';
 import type { Crossing } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';
+import { cleanUp } from './cleanUp.ts';
 import type { RopeLine } from './layRopes.ts';
 import { stillInSpace } from './lift3d.ts';
 import { takePart } from './move3d.ts';
@@ -71,15 +72,26 @@ export function rememberLooseRope(
   if (key) cache.set(key, loose);
 }
 
-/** Whether something has to be tightened first, which can take seconds. */
+/** Changes that are slow to work out. */
+const SLOW: ReadonlySet<LooseChange['kind']> = new Set(['tighten', 'pullEnd', 'cleanUp']);
+
+/** Whether something has to be tightened or cleaned up first, which can take seconds. */
 export function needsPulling(network: Network, cache: LooseCache): boolean {
   return network.sections.some((section) => {
     if (!section.route || !section.laidEnd) return false;
     const keys = cacheKeys(network, section);
-    return section.changes?.some(
-      ({ kind }, i) => (kind === 'tighten' || kind === 'pullEnd') && !cache.has(keys[i] as string),
-    );
+    return section.changes?.some(({ kind }, i) => SLOW.has(kind) && !cache.has(keys[i] as string));
   });
+}
+
+/** The results that are known already for a network, to work out the rest elsewhere. */
+export function knownResults(network: Network, cache: LooseCache): [string, LooseRope][] {
+  return network.sections.flatMap((section) =>
+    cacheKeys(network, section).flatMap((key): [string, LooseRope][] => {
+      const known = cache.get(key);
+      return known ? [[key, known]] : [];
+    }),
+  );
 }
 
 /** One key for each change of a loose rope, made of everything its result depends on. */
@@ -202,6 +214,11 @@ function carryOut(
     const until = tight ? {} : rounds === undefined ? { amount } : { rounds };
     return tighten3D({ network: then, part, rope, others: settledRopes(then) }, until);
   }
+  if (change.kind === 'cleanUp') {
+    const start = change.anew ? { ...before, space: [] } : before;
+    const then = withLooseRope({ ...network, pulls: change.pulls }, rope, start);
+    return cleanUp({ network: then, part, rope, others: settledRopes(then) }, change.anew);
+  }
   if (change.kind === 'pullEnd') {
     const then = withLooseRope({ ...network, pulls: change.pulls }, rope, before);
     const others = settledRopes(then).filter((line) => !line.along);
@@ -232,7 +249,7 @@ function endAt(before: LooseRope, end: SurfacePosition): LooseRope {
 }
 
 function changeLaid(
-  change: Exclude<LooseChange, { kind: 'tighten' | 'move' | 'pullEnd' }>,
+  change: Exclude<LooseChange, { kind: 'tighten' | 'cleanUp' | 'move' | 'pullEnd' }>,
   { route, crossings, openings = [], pins = [], space = [] }: LooseRope,
   part: ShapePart,
 ): LooseRope {

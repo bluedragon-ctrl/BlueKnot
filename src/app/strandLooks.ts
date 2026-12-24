@@ -1,4 +1,4 @@
-/** Measures strands in space: how deep they are inside each other, and how sharply they bend. For tests and tools. */
+/** Measures strands in space: how deep they are inside each other, and how sharply they bend. */
 import type { Vec3 } from '../model/geometry.ts';
 import type { RopeSpec } from '../model/tie.ts';
 import type { ShapePart } from '../shapes/shape.ts';

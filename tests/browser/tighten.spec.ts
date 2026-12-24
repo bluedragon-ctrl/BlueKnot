@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('tightens in 3D, and works the ropes out again when a setting changes', async ({
+test('cleans up and tightens in 3D, and works the ropes out again when a setting changes', async ({
   page,
 }, testInfo) => {
   const { query, backend } = testInfo.project.metadata as { query: string; backend: string };
@@ -25,6 +25,13 @@ test('tightens in 3D, and works the ropes out again when a setting changes', asy
   await page.mouse.up();
   const isIdle = () => expect(status).toContainText('Drag the yellow end', { timeout: 60_000 });
   await isIdle();
+
+  // The hook was drawn without room for its strands.
+  await page.keyboard.press('c');
+  await expect(status).toContainText('Cleaned up', { timeout: 60_000 });
+  await page.screenshot({ path: testInfo.outputPath('cleaned.png') });
+  await page.getByRole('button', { name: 'Clean up' }).click();
+  await expect(status).toContainText('Nothing needed cleaning up');
 
   const button = await page.getByRole('button', { name: 'Tighten' }).boundingBox();
   if (!button) throw new Error('The button is missing');

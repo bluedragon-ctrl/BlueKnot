@@ -33,6 +33,7 @@ const place = ({ u, v }: SurfacePosition) => `u ${u.toFixed(3)}, v ${v.toFixed(3
 function describeStep(step: Step | undefined): string {
   if (!step) return 'start';
   if (step.do === 'tighten') return `tighten by ${step.amount.toFixed(1)} cm`;
+  if (step.do === 'cleanUp') return 'clean up';
   if (step.do === 'pullEnd')
     return `pull the end to ${place(step.hand.at(-1)?.to as SurfacePosition)}`;
   if (step.do === 'pin') return `pin from ${step.from.toFixed(1)} to ${step.to.toFixed(1)} cm`;

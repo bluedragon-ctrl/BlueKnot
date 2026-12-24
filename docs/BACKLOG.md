@@ -6,7 +6,25 @@ The work ahead, in order. This is a living list: steps are added, changed and dr
 
 ## Where we are
 
-Version 0.17.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** or T takes the slack out of it, except where it is pinned. It does so with real strands in 3D, and so does moving a part. In the "Pins and locks" mode, a click on the red rope pins that place, dragging along it pins a stretch, and a check beside each of its knots locks the knot. Tightened around a blue section, it pulls that section open. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
+Version 0.18.0. Two ropes with three knots lie on a cylinder. Sections between knots can be pulled open with the mouse, optionally mirrored. A third, red rope can be wrapped around the object by dragging its yellow end, over other ropes or, with Shift, under them. Any other part of it can be dragged too, for example to open a loop before passing the end through. It passes over other ropes too, or under them with Shift, which makes slipped knots possible. The "Stop at ropes" switch turns that off for shaping. Holding **Tighten** or T takes the slack out of it, except where it is pinned. It does so with real strands in 3D, and so does moving a part. In the "Pins and locks" mode, a click on the red rope pins that place, dragging along it pins a stretch, and a check beside each of its knots locks the knot. Tightened around a blue section, it pulls that section open. **Clean up** or C rounds its sharp bends and moves strands apart that are inside each other, without taking slack out. The blue ropes and the red one can each be single or doubled. The controls are described in `ARCHITECTURE.md`, section 8.
+
+**Waiting for the user's review of cleaning up the ropes (0.18.0).** To try:
+
+- Lay a clove hitch or a cow hitch with 10 or 16 mm rope, close together, and do not tighten it. Press C, or click "Clean up". Strands that were drawn inside each other lie side by side, and corners get round. The rope stays as loose as it was.
+- Tighten a knot, drag rope beside it into the knot, and press C.
+- Press C again. It says that nothing needed cleaning up.
+- Pin a place or lock a knot first. It stays where it is.
+- Judge whether the rope moves too far from where it was laid, mostly with 16 mm rope.
+- Judge whether it leaves places alone that look wrong. Report those with R, before cleaning up.
+
+Known weak points of cleaning up:
+
+- Where the end was laid back up towards its own hook, it can fail, as the blue ropes roll over each other. It then says that it could not do it without changing the knot, and nothing changes. In 5 of 30 such cases, with doubled red rope.
+- Thick rope needs room, so parts of it can move up to 4 cm.
+- With pinned or locked rope there is only one attempt, not two, so more places can stay as they are.
+- Most take less than a second, and the slowest measured took under 2 seconds, with doubled 4 mm rope.
+- It only judges and cleans the red rope and what touches it. Blue sections that nothing holds are left alone.
+- There is no undo yet. Only Reset takes it back.
 
 **Waiting for the user's review of the "Pins and locks" mode (0.17.0).** To try:
 
@@ -116,7 +134,7 @@ Known weak points of drawing and moving:
 - A blue section taken close to a knot can be pulled past that knot, and then goes right through the next section. Blue ropes only stop at neighbours between the same two knots.
 - Pushing red rope towards its nearby end curls it up, because the end does not move. Moving back along straight rope picks it up instead, but not where another rope crosses it.
 - The last 6 cm of the red rope cannot be pinned with a click, as that is where its end is taken.
-- Moved beside the blue ropes, a loop around them can get a small fold. In 640 varied moves it happened in 11, and in 5 with the older way. Mostly with single blue ropes, or taken a little before them.
+- Moved beside the blue ropes, a loop around them can get a small fold, which Clean up takes out. In 640 varied moves it happened in 11, and in 5 with the older way. Mostly with single blue ropes, or taken a little before them.
 - Loose rope of 13 mm or thicker, moved in a loop around the blue ropes, can still sink into other strands, up to completely. Moves that made strands clearly sink deeper went from 54 to 33 of 400 with loose rope, and from 36 to none of 240 with tight rope.
 - One tight case is left out of `moving3D.test.ts`: single 16 mm red rope around doubled blue ropes gets caught on a blue knot, and sinks 79% into it.
 - Thick doubled rope stops a little further from its own first part than before.
@@ -128,7 +146,7 @@ Known weak points of drawing and moving:
 - Where a pulled-out loop leaves the rest of the rope, the bends can look a little wavy.
 - A locked knot stays in place. It cannot be moved as a whole, and blue rope inside it can still be pulled away by hand.
 - Two knots of the red rope close together get one check. A knot whose halves lie apart can get two, such as a loosely drawn knot around the blue ropes, or a cow hitch around the object in 10 mm rope.
-- Moving red rope back into its own tight knot can push strands up to 100% inside each other, locked or not.
+- Moving red rope back into its own tight knot can push strands up to 100% inside each other, locked or not. Clean up puts that right.
 - Moving a part of the red rope never moves blue rope, even where it is hooked. Tightening and dragging the end do.
 - Dragging the end only pulls right after tightening. Once more rope was laid, tighten again first. After Tighten has gone as far as it can, a blue rope is stretched, so the end only lays rope.
 - Laying doubled red rope back up towards its own hook can leave strands 30 to 90% inside each other. In 240 varied drags of a hooked end this happened in 12, all in that direction, after the end had changed from pulling to laying. 0.15.0 does it too, up to 58% in three of these drags. While pulling, strands were never more than 25% inside each other.
@@ -146,30 +164,9 @@ Decided by the user on 23 December 2026: ropes in 3D stay, and the older way goe
    - [x] `dragPart.ts` and `movePart.ts` (0.15.0). Parts of the red rope are moved in 3D. `passing.ts` stays, much shorter, as it remembers the choice of over or under.
    - [ ] `settle.ts`, `sections.ts` and most of `stackRopes.ts`, when the blue ropes work in 3D too. Until then, stacking also says what is over and under where the 3D solver starts.
 
-## Next: clean up the ropes with a command
+## Next: knots that lock
 
-Suggested by the user on 24 December 2026, who sees rope with sharp angles or odd shapes at times. Chosen as the next step the same day, to be started in a fresh session. A button smooths and tidies the ropes as they lie now: it rounds sharp bends and pushes strands apart that are inside each other. Unlike Tighten, it takes out no slack, and the tie stays the same.
-
-Start with the user's reviews of 0.16.0 and 0.17.0, and any problem reports in Downloads.
-
-- [ ] Collect bad cases first, as tests that fail. Known ones are among the weak points:
-  - small folds after moving red rope in a loop around the blue ropes, or against one of their knots
-  - red rope moved back into its own tight knot, up to 100% inside
-  - doubled red rope laid back up towards its own hook, 30 to 90% inside
-  - pinched bends in the loop of a slipped knot of doubled 4 mm rope, and sharp corners in rope as it was drawn
-- [ ] Try it as a script before building anything. `liftRopes`, rounds of `Ropes`, then `lowerRopes`, as `tighten3D` does. The red strands get their present length as `limit`, so that nothing pulls them short. `pullEnd.ts` does that already. Bends and contacts are worked out in every round anyway.
-- [ ] Measure before and after with `deepest` and `sharpest` in `strandLooks.ts`, `folds` in `handTying.ts`, and `asDrawn` and `asTight` for the knot. It must never change the knot or the order of crossings, and tidy rope must hardly move.
-- [ ] Strands that went right through each other: the solver pushes them apart the shortest way, which can be the wrong side. Crossing data says which side is right. `growsTo` lays rope thin first for that reason, and `Order` in `ropes3d.ts` can tell each pair which one goes over. Try both.
-- [ ] Decide when it is done: when nothing moves much any more, with a limit on the rounds.
-- [ ] A step of its own in the tie, with its rounds, as for `tighten`. It has to replay exactly. It can take seconds, so it runs beside the drawing like Tighten (`calculator.ts`, `needsPulling` in `looseRopes.ts`).
-- [ ] A "Clean up" button with a shortcut, and a message that says what it did, or that nothing needed it. C is free.
-- [ ] **Stop for review.** Then decide with the user whether it should also run by itself after each move. Proposed: only the button at first, so that the user sees what it changes.
-
-Pins and locked knots stay where they are. If a locked knot is itself badly shaped, say so instead of changing it. Blue sections that nothing holds may need it too, but start with the red rope and what it touches.
-
-Still fix the causes where they are found, such as folds when red rope is moved against a blue knot. The command is no reason to leave them.
-
-## Then: knots that lock
+Start with the user's reviews of 0.16.0 to 0.18.0, and any problem reports in Downloads. Then speed, as it needs no decision first. Clean up can need two attempts, so it gains from it as well.
 
 What is left of the second step of `ROPES3D.md`. Moving a part works in 3D since 0.15.0 (`move3d.ts`).
 
@@ -238,6 +235,7 @@ Order may change after each review.
 
 ## Questions for the user
 
+- Should Clean up also run by itself after each move? Proposed: only the button at first, so that the user sees what it changes.
 - How should rope be drawn through free space? Proposed: from surface to surface or to a hook, and the solver pulls it straight in between.
 - Should Reset keep the choice of single or doubled ropes, like the thickness?
 - Default rope thickness: 6 mm now, about 10 mm suggested.
@@ -248,7 +246,7 @@ Order may change after each review.
 
 ## Keyboard shortcuts
 
-T tightens, M mirrors pulls, O stops at ropes, P pins, H returns to the starting view, R reports a problem, and ? or the Shortcuts button lists them all. Ideas for later:
+T tightens, M mirrors pulls, O stops at ropes, P pins, C cleans up, H returns to the starting view, R reports a problem, and ? or the Shortcuts button lists them all. Ideas for later:
 
 - With their features: Ctrl+Z and Ctrl+Y for undo and redo, Ctrl+S for save, S for "Single strand", N for a new rope. Read Z and Y from the letter typed, not the key's position, as Czech and German keyboards swap them.
 - Left out on purpose: Reset, which would wipe everything with one key while there is no undo, and the thickness and single rope switches, which are rarely used.
@@ -276,6 +274,7 @@ T tightens, M mirrors pulls, O stops at ropes, P pins, H returns to the starting
 
 ## Done
 
+- 0.18.0: "Clean up", or C, rounds sharp bends of the red rope and moves strands apart, without taking slack out or changing the knot. It says what it did
 - 0.17.0: "Pins and locks" is a mode of its own, with a check beside each knot of the red rope. A locked knot stays as it is. Pinning tight rope no longer lays some of it back on the surface. A move beside a tight knot now replays exactly, where thick rope could end up to 3 cm away
 - 0.16.0: dragging the yellow end of a tightened rope pulls open the blue ropes it is hooked on. Once they are stretched, it lays more rope
 - 0.15.0: parts of the red rope are moved with real strands in 3D, so a tight knot stays tight away from the hand. The older way of moving is gone, and so is the "Go under" switch, as Shift does it

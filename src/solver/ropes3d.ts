@@ -23,6 +23,11 @@ export interface StrandInput {
   /** It gives way, pulling only a little, until it is stretched to this length, in centimetres. */
   readonly limit?: number;
   /**
+   * Nothing pulls it. It keeps to the line where it starts, and only leaves it where strands push
+   * it, or where it would bend too sharply. With a `limit`, it still gets no longer than that.
+   */
+  readonly keeps?: boolean;
+  /**
    * Which points stay where they are, 1 for each of them. Both ends always do. The points of such a
    * strand are used as given. Others are first spread evenly.
    */
@@ -93,6 +98,8 @@ interface Strand {
   readonly ignores?: ReadonlySet<string>;
   readonly partner: string | undefined;
   readonly limit: number | undefined;
+  /** The line it keeps to. */
+  readonly home: Float64Array | undefined;
   readonly fixed: boolean;
   first: number;
   count: number;
@@ -126,6 +133,10 @@ const BESIDE = 1.15;
 const TOGETHER = 0.1;
 /** ...but as if they were not further apart than this, in thicknesses. */
 const FAR = 0.5;
+/** How strongly a strand keeps to its line. More would leave sharp bends as they are. */
+const KEEP = 0.3;
+/** ...but as if it were not further away than this, in thicknesses, so that contacts win. */
+const KEEP_FAR = 0.1;
 /** Points searched for the partner of the next point. */
 const MATE_REACH = 12;
 /** How many points the nearest place on the partner can shift along it at a time. */
@@ -168,6 +179,8 @@ export class Ropes {
   private went: Float64Array;
   /** For each point, the nearest one of the partner strand, or -1. */
   private mates: Int32Array;
+  /** For each point, its place on the line it keeps to, as a number between two points there. */
+  private homes: Float64Array;
   /** How strongly it is pulled there, and to which place. */
   private ties: Float64Array;
   private tiedTo: Float64Array;
@@ -239,6 +252,7 @@ export class Ropes {
         thickness,
         fullThickness: input.growsTo?.thickness ?? thickness,
         limit: input.limit,
+        home: input.keeps ? line.slice() : undefined,
         partner: input.partner,
         ...(input.ignores && { ignores: input.ignores }),
         fixed,
@@ -255,6 +269,10 @@ export class Ropes {
     this.grips = new Float64Array(total).fill(this.options.grip / 3);
     this.went = new Float64Array(total * 3);
     this.mates = new Int32Array(total);
+    this.homes = new Float64Array(total);
+    for (const { first, count } of this.strands) {
+      for (let i = 0; i < count; i++) this.homes[first + i] = i;
+    }
     this.ties = new Float64Array(total);
     this.tiedTo = new Float64Array(total * 3);
     this.strandOf = new Int32Array(total);
@@ -280,7 +298,8 @@ export class Ropes {
           const factor = { main: size(), one: size(), two: size() };
           const rests = this.stays[start] === LOCKED && this.stays[i] === LOCKED;
           const { limit } = strand;
-          const pull = limit === undefined ? 1 : this.pulls[start] || LEAST_PULL;
+          const least = strand.home ? 0 : LEAST_PULL;
+          const pull = limit !== undefined ? this.pulls[start] || least : strand.home ? 0 : 1;
           const piece = { first: start, count: i - start + 1 };
           this.stretches.push({ ...piece, strand, rests, limit, pull, factor });
         }
@@ -342,6 +361,47 @@ export class Ropes {
           const at = z[i * 3 + axis] as number;
           tiedTo[i * 3 + axis] = at + ((z[near * 3 + axis] as number) - at) * by;
         }
+      }
+    }
+  }
+
+  /** Leads strands back to the line they keep to, wherever nothing keeps them from it. */
+  private keepToLine() {
+    const { homes, ties, tiedTo, z } = this;
+    for (const { first, count, home, thickness } of this.strands) {
+      if (!home) continue;
+      const last = home.length / 3 - 1;
+      for (let i = first; i < first + count; i++) {
+        let near = Math.round(homes[i] as number);
+        let least = awayFrom(z, i, home, near);
+        // Goes along the line as long as that gets nearer, so it never jumps to rope passing close by.
+        for (const way of [-1, 1]) {
+          for (let k = near + way; k >= 0 && k <= last; k += way) {
+            const away = awayFrom(z, i, home, k);
+            if (away >= least) break;
+            [near, least] = [k, away];
+          }
+        }
+        const isBefore =
+          near > 0 &&
+          (near === last || awayFrom(z, i, home, near - 1) < awayFrom(z, i, home, near + 1));
+        const from = isBefore ? near - 1 : near;
+        homes[i] = from + nearestOn(z, i, home, from, SPOT);
+        let away = 0;
+        for (let axis = 0; axis < 3; axis++) {
+          away += ((SPOT[axis] as number) - (z[i * 3 + axis] as number)) ** 2;
+        }
+        const by = Math.min(1, (KEEP_FAR * thickness) / (Math.sqrt(away) || 1));
+        // Its partner strand may pull it as well.
+        const other = ties[i] as number;
+        const sum = other + KEEP;
+        for (let axis = 0; axis < 3; axis++) {
+          const at = z[i * 3 + axis] as number;
+          const to = at + ((SPOT[axis] as number) - at) * by;
+          const k = i * 3 + axis;
+          tiedTo[k] = ((tiedTo[k] as number) * other + to * KEEP) / sum;
+        }
+        ties[i] = sum;
       }
     }
   }
@@ -476,9 +536,10 @@ export class Ropes {
 
   /** Spreads the points of each strand evenly along it, as if rope ran without friction. */
   private slide() {
-    const { z } = this;
-    for (const { first, count, rests } of this.stretches) {
+    const { z, homes } = this;
+    for (const { first, count, rests, strand } of this.stretches) {
       if (rests) continue;
+      const places = strand.home && homes.slice(first, first + count);
       const each = lengthOf(z, first, count) / (count - 1);
       const old = z.slice(first * 3, (first + count) * 3);
       let i = 0;
@@ -494,6 +555,10 @@ export class Ropes {
         const t = piece > 0 ? Math.min(1, (at - passed) / piece) : 0;
         const k = (first + n) * 3;
         curve(old, count, i, t, z, k);
+        if (places) {
+          const from = places[i] as number;
+          homes[first + n] = from + ((places[i + 1] as number) - from) * t;
+        }
       }
     }
   }
@@ -501,18 +566,23 @@ export class Ropes {
   /** Each strand gets as short as it can, held back by where it is and by what pushes it. */
   private pull(most: number) {
     const { z, push, wish, holds, touched, grips, ties, tiedTo } = this;
+    // Single strands have no partner that sets these.
+    this.ties.fill(0);
     this.keepTogether();
+    this.keepToLine();
     const { stiffness, hold } = this.options;
     wish.set(z);
     for (const stretch of this.stretches) {
       const { first, count, factor, limit } = stretch;
       // Rope that grows keeps its length. It would get too short where it is too thin to stop itself.
-      if (stretch.rests || (this.growing > 0 && limit === undefined)) continue;
+      const { home } = stretch.strand;
+      if (stretch.rests || (this.growing > 0 && limit === undefined && !home)) continue;
       if (limit !== undefined) {
         // Pulls harder as long as it is too long, and less when it has rope to spare.
         // Rope that stays counts as well.
         const over = lengthOf(z, stretch.strand.first, stretch.strand.count) / limit - 1;
-        stretch.pull = Math.min(MOST_PULL, Math.max(LEAST_PULL, stretch.pull + over * PULL_CHANGE));
+        const least = home ? 0 : LEAST_PULL;
+        stretch.pull = Math.min(MOST_PULL, Math.max(least, stretch.pull + over * PULL_CHANGE));
         this.pulls[first] = stretch.pull;
       }
       // Rope close to a contact is held a little as well, so that the change is gradual.
@@ -936,6 +1006,7 @@ export class Ropes {
       for (let i = strand.first; i < strand.first + strand.count; i++) {
         if (!keep[i]) continue;
         this.stays[to] = this.stays[i] as number;
+        this.homes[to] = this.homes[i] as number;
         this.touched[to] = this.touched[i] as number;
         this.grips[to] = this.grips[i] as number;
         this.pulls[to] = this.pulls[i] as number;
@@ -961,6 +1032,7 @@ export const isIgnored = (a: Named, b: Named): boolean =>
   (a.ignores?.has(b.name) || b.ignores?.has(a.name)) ?? false;
 
 const SCRATCH = new Float64Array(6);
+const SPOT = new Float64Array(3);
 /** The lists already gone through for one piece, out of its cell and those around it. */
 const SEEN = new Int32Array(27);
 
@@ -999,6 +1071,37 @@ function distanceOf(z: ArrayLike<number>, i: number, j: number): number {
   const y = (z[i * 3 + 1] as number) - (z[j * 3 + 1] as number);
   const w = (z[i * 3 + 2] as number) - (z[j * 3 + 2] as number);
   return Math.sqrt(x * x + y * y + w * w);
+}
+
+/** The square of the distance from a point to one of another line. */
+function awayFrom(z: ArrayLike<number>, i: number, line: ArrayLike<number>, k: number): number {
+  const x = (z[i * 3] as number) - (line[k * 3] as number);
+  const y = (z[i * 3 + 1] as number) - (line[k * 3 + 1] as number);
+  const w = (z[i * 3 + 2] as number) - (line[k * 3 + 2] as number);
+  return x * x + y * y + w * w;
+}
+
+/** Writes the place nearest to a point on one piece of another line, and returns it from 0 to 1. */
+function nearestOn(
+  z: ArrayLike<number>,
+  i: number,
+  line: ArrayLike<number>,
+  piece: number,
+  out: Float64Array,
+): number {
+  let along = 0;
+  let size = 0;
+  for (let k = piece * 3; k < piece * 3 + 3; k++) {
+    const by = (line[k + 3] as number) - (line[k] as number);
+    along += ((z[i * 3 + k - piece * 3] as number) - (line[k] as number)) * by;
+    size += by * by;
+  }
+  const t = size > 0 ? clamp(along / size) : 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const from = line[piece * 3 + axis] as number;
+    out[axis] = from + ((line[piece * 3 + 3 + axis] as number) - from) * t;
+  }
+  return t;
 }
 
 export function lengthOf(z: ArrayLike<number>, first: number, count: number): number {

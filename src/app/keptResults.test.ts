@@ -11,10 +11,10 @@ function beside() {
   let asked = 0;
   const calculator: Calculator = {
     ...calculateHere(cylinder),
-    solve(tie: Tie, onDone) {
+    solve(tie: Tie, known, onDone) {
       asked++;
       waiting.push(() => {
-        const cache: LooseCache = new Map();
+        const cache: LooseCache = new Map(known);
         solveTie(tie, cylinder, cache);
         onDone([...cache]);
       });
