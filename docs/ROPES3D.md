@@ -51,6 +51,17 @@ Doubled ropes, from the loose knot until nothing more comes out, at the app's 25
 | Figure-eight, 4 mm | 10.8 s | 6.9 s |
 | Clove hitch, 4 mm | 13.9 s | 6.9 s |
 
+Version 0.18.1 lets blue rope that does not move rest, and does less work for contacts that do not push. Four doubled knots together, both versions side by side in Node on a cloud computer, the middle one of three measurements. Only compare the columns with each other:
+
+| Doubled ropes | 0.18.0 | 0.18.1 | Rounds in 0.18.0 | Rounds in 0.18.1 |
+|---|---|---|---|---|
+| 4 mm | 31.9 s | 19.2 s | 9,050 | 9,150 |
+| 10 mm | 13.3 s | 13.1 s | 7,550 | 10,300 |
+| 16 mm | 9.3 s | 8.0 s | 7,600 | 7,000 |
+
+At 10 mm these four knots needed more rounds by chance, which used up the gain. Over all 132 knots the rounds went up by 4%, and the time down by about a quarter. The knots are as good as before: strands at most 6.1% inside each other instead of 5.6%, and the sharpest bend 0.75 thicknesses instead of 0.74.
+
+- **How many rounds a knot needs depends on tiny differences.** The same knot can take 1,950 rounds or 3,750 after a change that should not matter, for 2 cm more rope. So compare the time for each round, and many knots together, not single ones.
 - The calculation runs in a Web Worker, so the picture never waits for it.
 - Rope never comes out faster than 25 cm a second, so long knots of thick rope gain less from a faster solver.
 - Large knots of thin rope take longest.
@@ -64,6 +75,8 @@ In `src/solver/ropes3d.ts`. `ARCHITECTURE.md` describes how the app uses it. Eve
 2. **Push apart.** Strands closer than their thickness are moved apart, points are moved out of the object, and bends that are too sharp are opened. How hard contacts pushed is remembered for the next round, so that tight rope rests instead of trembling.
 3. **Move**, but never further than 45% of the way to the nearest strand. That is why strands do not get through each other.
 4. **Slide.** Every third round, points are spread evenly along the strand, as if rope ran without friction.
+
+**Resting.** A piece of blue rope that has not moved for 20 rounds is left out, with its contacts to others that rest. It wakes when moving rope touches it, together with its partner strand, and then so do those it touches. Whenever the solver loosens stuck rope, all of it wakes. Red rope hardly ever lies quite still, so it is always calculated, and so is all rope while a part is moved by hand.
 
 **Starting.** Drawn rope often has no room for its thickness. So red rope starts 2 mm thin and grows in 100 rounds, while blue ropes lying on it rise.
 
@@ -93,9 +106,12 @@ Speed is something to work on, and no reason to give up on this. In the order I 
 
 1. Done: calculate beside the drawing, in a Web Worker, so that the picture never waits, and keep that worker busy. Look for pairs only when strands really moved, which saved a quarter. Make nothing anew while looking, which halved the time it takes. It is still the largest part, then pushing strands apart.
 2. **Fewer points in free rope.** Only bends and contacts need close points. Most points of a long rope lie in straight parts.
-3. **Skip what rests.** Locked knots and ropes far from the hand need no calculation at all.
+3. **Skip what rests.** Done for blue rope in 0.18.1. Locked knots and straight red rope are still calculated.
 4. **Fewer pairs.** Two strands of a doubled rope touch all along, which makes most of the pairs.
 5. **WebAssembly** for the inner loops.
+6. **Stop sooner.** Many knots go on closing slowly for a thousand rounds or more. A better rule for when a knot is tight could save more than all of the above, but knots would end up slightly looser. `TIGHT_GAIN`, `TIGHT_TIMES` and `STUCK` in `tighten3d.ts` decide it now.
+
+Done in 0.18.1 as well, without changing any result: pairs that cannot have come near enough are not measured, and contacts that do not push are only looked at again when one of their pieces moved. Watching pairs further apart, to look for them less often, did not help.
 
 ## Changing the app
 
